@@ -15,6 +15,7 @@ const RING_INNER = PLAYER.radius; // the true body radius, exactly
 const RING_WIDTH = 0.065;
 const RING_OUTER = RING_INNER + RING_WIDTH;
 const RING_HEIGHT = 0.02;
+const BELT_REACH = 0.05; // how far under a conveyor's top a player may stand and still get the ring on top of it
 const DIGIT_CENTER_Z = RING_OUTER + 0.115;
 const STAR_CENTER_Z = -(RING_OUTER + 0.115);
 const RING_COLOR = '#F4EEDC';
@@ -281,7 +282,7 @@ export function createActorsView(ctx) {
     painted.name = `actor:${id}:painted`;
     rim.apply(painted);
     const metal = ownMaterial(new THREE.MeshStandardMaterial({
-      color: 0xffffff, vertexColors: true, roughness: 0.33, metalness: 0.82,
+      color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0.35,
     }));
     metal.name = `actor:${id}:metal`;
     rim.apply(metal);
@@ -331,6 +332,16 @@ export function createActorsView(ctx) {
   }
 
   let visibleCount = 0;
+  let belts = []; // conveyor boxes of the loaded arena: their belts are drawn above the floor and would hide a ring
+
+  /** Ring height above the feet: just over the belt for a player on a conveyor, else just over the floor. */
+  function ringHeightAt(x, y, z) {
+    for (const { min, max } of belts) {
+      if (x >= min.x && x <= max.x && z >= min.z && z <= max.z
+        && y >= min.y - BELT_REACH && y <= max.y + BELT_REACH) return max.y - y + RING_HEIGHT;
+    }
+    return RING_HEIGHT;
+  }
 
   /**
    * Tags this seat's rig meshes for the renderer and shadow rules.
@@ -405,6 +416,7 @@ export function createActorsView(ctx) {
   function load(arena, _theme) {
     if (disposed) return;
     rim.setArena(arena?.id ?? 'graybox');
+    belts = listOf(arena?.hazards).filter((hazard) => hazard.kind === 'conveyor');
     for (const visual of visuals.values()) {
       if (visual.group.parent === root) root.remove(visual.group);
       setShown(visual, false);
@@ -453,6 +465,7 @@ export function createActorsView(ctx) {
       const y = num(pos.y);
       const z = num(pos.z);
       visual.group.position.set(x, y, z);
+      visual.ringGroup.position.y = ringHeightAt(x, y, z);
 
       const bomb = bombFor(curr, player.carryingId);
       const pose = solvePose(player, { seconds, reducedMotion, bomb });

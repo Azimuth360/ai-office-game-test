@@ -162,7 +162,7 @@ test('body meshes are the only player-type casters and both seat materials carry
   const torsoMetal = meshes(group, (mesh) => mesh.name === 'mesh_torso_metal')[0];
   assert.ok(torsoMetal);
   for (const [mesh, roughness, metalness] of [
-    [torso, 0.5, 0.08], [torsoMetal, 0.33, 0.82],
+    [torso, 0.5, 0.08], [torsoMetal, 0.4, 0.35],
   ]) {
     const material = mesh.material;
     assert.ok(material.isMeshStandardMaterial);
@@ -251,6 +251,30 @@ test('every perk checks both sides of its limit', () => {
   assert.equal(perkReady({ ...base, charId: 'mox', action: 'run' }), true);
   assert.equal(perkReady({ ...base, charId: 'mox', action: 'stunned' }), false);
   assert.equal(perkReady({ ...base, charId: 'nobody', perkCharges: 1 }), false);
+});
+
+test('a player on a conveyor gets the ring on top of the belt, elsewhere it lies on the floor', () => {
+  const context = makeViewContext();
+  const view = createActorsView(context.ctx);
+  const arena = getArena('mossgear');
+  const belt = arena.hazards.find((hazard) => hazard.kind === 'conveyor');
+  view.load(arena, THEMES.mossgear);
+  const middle = { x: (belt.min.x + belt.max.x) / 2, y: belt.min.y, z: (belt.min.z + belt.max.z) / 2 };
+  const state = baseState();
+  seat(state, 0, { pos: { ...middle } }); // feet on the floor under the belt's top
+  seat(state, 1, { pos: { ...middle, y: 3 } }); // on the bridge above the belt
+  seat(state, 2, { pos: { x: belt.max.x + 6, y: 0, z: middle.z } });
+  draw(view, state);
+  const heights = [1, 2, 3].map((n) => {
+    const ring = ringOf(view, n);
+    ring.updateWorldMatrix(true, false);
+    return new THREE.Vector3().setFromMatrixPosition(ring.matrixWorld).y;
+  });
+  assert.ok(heights[0] > belt.max.y && heights[0] < belt.max.y + 0.05, `ring at ${heights[0]}`);
+  assert.ok(Math.abs(heights[1] - 3.02) < 1e-6);
+  assert.ok(Math.abs(heights[2] - 0.02) < 1e-6);
+  view.dispose();
+  context.dispose();
 });
 
 test('a small four-pointed star appears on the ring -Z side exactly when the perk is ready', () => {
