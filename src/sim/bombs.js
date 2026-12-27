@@ -3,6 +3,8 @@ import { BOMB, BOMB_MINI, BOMB_PHYSICS, BUTTON, DT } from '../contracts/constant
 import { len2 } from '../contracts/dmath.js';
 import { ballShape, blockerAt, moveBody } from './collision.js';
 import * as effective from './effective.js';
+import * as bonk from './systems/bonk.js';
+import * as hold from './systems/hold.js';
 
 const EPSILON = 1e-9;
 
@@ -24,15 +26,24 @@ function restitutionOf(bomb) {
  * @returns {object|null} the new BombState, or null
  */
 export function act(ctx, player, _input) {
+  if (player.stats.remote === true && ctx.pressed(player, BUTTON.DETONATE)) {
+    let oldest = null;
+    for (const bomb of ctx.state.bombs) {
+      if (bomb.ownerId !== player.id || !bomb.remote || bomb.phase !== 'resting') continue;
+      if (oldest === null || bomb.id < oldest.id) oldest = bomb;
+    }
+    if (oldest !== null && ctx.consume(player, BUTTON.DETONATE)) oldest.fuseTicks = 0;
+  }
   if (player.carryingId !== null) return null;
   if (!ctx.pressed(player, BUTTON.BOMB)) return null;
   const owned = ctx.state.bombs.filter((b) => b.ownerId === player.id).length;
   if (owned >= effective.bombLimit(ctx, player)) return null;
+  if (ctx.state.bombs.length >= BOMB_PHYSICS.maxActiveBombs) return null;
   if (!ctx.consume(player, BUTTON.BOMB)) return null;
 
-  const tier = effective.startTier(ctx, player);
-  const variant = 'standard';
-  const radius = BOMB.radius[tier - 1];
+  const variant = player.stats.mini > 0 ? 'mini' : 'standard';
+  const tier = variant === 'mini' ? 1 : effective.startTier(ctx, player);
+  const radius = variant === 'mini' ? BOMB_MINI.radius : BOMB.radius[tier - 1];
   const id = ctx.newId();
   const bomb = {
     id,
@@ -48,7 +59,9 @@ export function act(ctx, player, _input) {
     carrierId: null,
     hops: 0,
   };
+  if (variant === 'mini') player.stats.mini -= 1;
   ctx.state.bombs.push(bomb);
+  ctx.setAction(player, 'place');
   ctx.emit('bomb_placed', {
     bombId: bomb.id, ownerId: bomb.ownerId, pos: { ...bomb.pos }, tier: bomb.tier, variant: bomb.variant,
   });
@@ -65,11 +78,13 @@ export function act(ctx, player, _input) {
 export function move(ctx, bomb) {
   if (bomb.phase === 'carried') return;
   const wasGrounded = bomb.phase === 'resting' || bomb.phase === 'sliding';
+  const wasAirborne = bomb.phase === 'airborne';
   const radius = radiusOf(bomb);
+  const kicked = hold.isKicked(ctx, bomb);
 
   if (wasGrounded) {
     const speed = len2(bomb.vel.x, bomb.vel.z);
-    if (speed > EPSILON) {
+    if (speed > EPSILON && !kicked) {
       const drop = effective.traction(ctx, bomb) * DT;
       if (speed <= drop) {
         bomb.vel.x = 0;
@@ -81,7 +96,7 @@ export function move(ctx, bomb) {
       }
     }
   }
-  if (!wasGrounded || bomb.vel.y > 0) bomb.vel.y -= effective.gravity(ctx, bomb) * DT;
+  if (!wasGrounded || bomb.vel.y > 0) bomb.vel.y -= effective.bombGravity(ctx, bomb) * DT;
 
   const result = moveBody(ctx.world, ctx.state, bomb, ballShape(radius), {
     grounded: wasGrounded,
@@ -89,6 +104,8 @@ export function move(ctx, bomb) {
     blockers: ctx.blockers(bomb),
     ledgeGuard: false,
   });
+
+  if (result.contacts.length > 0 && bonk.isSpent(bomb)) bomb.fuseTicks = 0;
 
   for (const contact of result.contacts) {
     if (contact.speed <= EPSILON) continue;
@@ -98,8 +115,13 @@ export function move(ctx, bomb) {
   }
 
   const horizontal = len2(bomb.vel.x, bomb.vel.z);
-  if (result.grounded) bomb.phase = horizontal > EPSILON ? 'sliding' : 'resting';
-  else bomb.phase = 'airborne';
+  if (result.grounded) {
+    bomb.phase = horizontal > EPSILON ? 'sliding' : 'resting';
+    if (wasAirborne) bonk.endFlight(ctx, bomb);
+  } else {
+    bomb.phase = 'airborne';
+  }
+  if (result.contacts.length > 0 && kicked) hold.clearKicked(ctx, bomb);
 }
 
 /**
@@ -150,7 +172,9 @@ export function onDetonated(ctx, id, _blast) {
   const index = state.bombs.findIndex((b) => b.id === id);
   let carrierId = null;
   if (index !== -1) {
-    carrierId = state.bombs[index].carrierId;
+    const bomb = state.bombs[index];
+    carrierId = bomb.carrierId;
+    hold.clearKicked(ctx, bomb);
     state.bombs.splice(index, 1);
   }
   if (carrierId !== null) {
@@ -199,6 +223,7 @@ export function cleanup(ctx) {
   for (let i = state.bombs.length - 1; i >= 0; i--) {
     const bomb = state.bombs[i];
     if (!(bomb.pos.y < killY)) continue;
+    hold.clearKicked(ctx, bomb);
     state.bombs.splice(i, 1);
     for (const player of state.players) {
       if (player.carryingId === bomb.id) {
