@@ -9,12 +9,13 @@ import { inWall } from './launch.js';
 import { pickupReach } from './personality.js';
 import { LINK } from './nav.js';
 import { findEscape, findPath, speedOf } from './search.js';
-import { scoreBlast } from './tactics.js';
+import { isJolted, scoreBlast } from './tactics.js';
 
 export const APPROACH_RADIUS = 1.25;
 export const CRATE_RADIUS = 1.3;
 const ROUTE_TICKS = 8; // how long a way is followed before it looks again
 const ROAM_TICKS = 180; // longest time on the way to one random cell
+const LEAVE_TICKS = 45; // a bot is well away from the bomb it placed after this long
 const HOLD_TICKS = 150; // longest wait outside a danger zone
 
 const distXZ = (ax, az, bx, bz) => len2(ax - bx, az - bz);
@@ -212,6 +213,8 @@ export function tryPlace(ctx) {
     variant, tier, fireUps: Math.min(me.stats?.fire ?? 0, PLAYER.maxFireUps),
   });
   const centre = { x: me.pos.x, y: me.pos.y + BOMB.radius[tier - 1], z: me.pos.z };
+  // Easy bots do not know that a blast next door throws a fresh bomb back at them.
+  if (ctx.tactics?.limits.bonks && isJolted(danger, centre, state.tick + LEAVE_TICKS)) return false;
   const others = { ...state, players: state.players.filter((p) => p.id !== me.id) };
   const plan = { pos: centre, radius, tier, variant, ticks: BOMB.fuseTicks };
   if (scoreBlast({ nav, state: others, me, weights: ctx.weights }, plan).friends.length > 0) return false;

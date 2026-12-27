@@ -60,6 +60,18 @@ const flat = (a, b) => len2(a.x - b.x, a.z - b.z);
 export const stayChance = (player, ticks) => GUESS_TICKS / (GUESS_TICKS + Math.max(0, ticks - player.stunTicks));
 
 /**
+ * True when a blast due by `tick` throws a loose bomb at `pos` about. That blast can be too far away to hurt anybody or
+ * to light the bomb, and still send it up into the face of whoever stands over it.
+ * @param {object} danger   from mapsFor
+ * @param {{x: number, y: number, z: number}} pos
+ * @param {number} tick
+ * @param {number|null} [ownId]   the bomb at `pos`, which is not a danger to itself
+ * @returns {boolean}
+ */
+export const isJolted = (danger, pos, tick, ownId = null) => danger.blasts().some((b) => b.id !== ownId && b.tick <= tick
+  && b.spots.some((spot) => distance(spot, pos) <= shockwaveRadiusFor(b.variant, b.tier, b.radius)));
+
+/**
  * @typedef {object} World   what a score depends on
  * @property {object} nav
  * @property {object} state
@@ -413,7 +425,9 @@ export function createTactics({ difficulty, seed }) {
     if (left <= 8) return null;
     const threat = ctx.start >= 0 ? ctx.view.at(ctx.start) : 0;
     if (threat < left - 2) return null; // something else goes off first
-    return left <= COOK_TICKS || left < bomb.fuseTicks ? press(BUTTON.GRAB) : idle();
+    // It takes the bomb early when a blast would knock it about first.
+    const early = isJolted(ctx.danger, bomb.pos, state.tick + left, bomb.id);
+    return early || left <= COOK_TICKS || left < bomb.fuseTicks ? press(BUTTON.GRAB) : idle();
   }
 
   /** The best way to throw what it holds: at each rival, with a lead for how it walks. If it must, any way at all. */
