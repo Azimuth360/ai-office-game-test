@@ -139,7 +139,15 @@ test('every arena, boss and reward key names real content', () => {
   }
 });
 
-test('the default export stays null so the menu waits for the bosses in the sim', () => {
-  assert.equal(grandwicksDefault, null);
-  assert.equal(campaignRegistry.some((campaign) => campaign.id === grandwicksClockloft.id), false);
+test('the default export puts the campaign in the registry, last in menu order', () => {
+  assert.equal(grandwicksDefault, grandwicksClockloft);
+  assert.deepEqual(campaignRegistry.map((campaign) => campaign.id),
+    ['fuse-gauntlet', 'demolition-rush', 'grandwicks-clockloft']);
+});
+
+test('the last stage of either other campaign unlocks this one', () => {
+  for (const campaign of campaignRegistry) {
+    if (campaign === grandwicksClockloft) continue;
+    assert.ok(campaign.stages.at(-1).rewards.includes(grandwicksClockloft.requires[0]), campaign.id);
+  }
 });

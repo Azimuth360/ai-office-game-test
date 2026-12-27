@@ -88,5 +88,4 @@ export const grandwicksClockloft = deepFreeze({
   ],
 });
 
-// The default export puts the campaign on the menu; that waits until the bosses work in the sim.
-export default null;
+export default grandwicksClockloft;
