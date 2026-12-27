@@ -102,7 +102,6 @@ function stripCommentsAndStrings(source) {
       else if (ch === '/' && next === '*') { state = 'block'; out += '  '; i++; }
       else if (ch === "'") { state = 'single'; out += ' '; }
       else if (ch === '"') { state = 'double'; out += ' '; }
-      else if (ch === '`') { state = 'template'; out += ' '; }
       else out += ch;
     } else if (state === 'line') {
       if (ch === '\n') { state = 'code'; out += ch; } else out += ' ';
@@ -110,7 +109,7 @@ function stripCommentsAndStrings(source) {
       if (ch === '*' && next === '/') { state = 'code'; out += '  '; i++; }
       else out += ch === '\n' ? '\n' : ' ';
     } else {
-      const quote = state === 'single' ? "'" : state === 'double' ? '"' : '`';
+      const quote = state === 'single' ? "'" : '"';
       if (ch === '\\') {
         out += ' ';
         if (i + 1 < source.length) {
@@ -133,7 +132,7 @@ function importSpecifiers(source) {
   const code = stripComments(source);
   const specs = [];
   const patterns = [
-    /\bimport\s+(?:(?:[A-Za-z_$][\w$]*\s*,\s*)?(?:\{[^}]*\}|\*\s*as\s+[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*))\s*from\s*['"]([^'"]+)['"]/g,
+    /\bimport\s*(?:(?:[A-Za-z_$][\w$]*\s*,\s*)?(?:\{[^}]*\}|\*\s*as\s+[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*))\s*from\s*['"]([^'"]+)['"]/g,
     /\bimport\s*['"]([^'"]+)['"]/g,
     /\bexport\s*(?:\*|\{[^}]*\})\s*(?:as\s+[A-Za-z_$][\w$]*\s*)?from\s*['"]([^'"]+)['"]/g,
     /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
@@ -389,6 +388,28 @@ test('import scanner catches default-plus-named, default-plus-namespace and temp
   }
 });
 
+test('import scanner finds specifiers with no whitespace after import', () => {
+  const sample = [
+    "import{x}from'../boot/loop.js'",
+    "import*as T from'three'",
+  ].join('\n');
+  const specs = importSpecifiers(sample);
+  assert.ok(specs.includes('../boot/loop.js'), 'missing ../boot/loop.js');
+  assert.ok(specs.includes('three'), 'missing three');
+
+  const probeFile = path.join(SRC, 'sim', 'probe.js');
+  for (const [source, expected] of [
+    ["import{x}from'../boot/loop.js';", 'boot'],
+    ["import*as T from'three';", 'three'],
+  ]) {
+    const [specifier] = importSpecifiers(source);
+    assert.ok(specifier, `expected a specifier from ${source}`);
+    const category = classifyImport(probeFile, specifier);
+    assert.equal(category, expected);
+    assert.ok(importViolation('sim', category), `expected a violation for ${source}`);
+  }
+});
+
 test('scanner self-tests flag aux fields and banned APIs on in-memory sources', () => {
   const auxField = ['.', 'aux'].join('');
   const auxSource = `const value = state${auxField};`;
@@ -419,6 +440,16 @@ test('scanner self-tests flag aux fields and banned APIs on in-memory sources', 
     '// Math.hypot(1, 2)\nconst s = "Math.hypot(1, 2)";',
   ), []);
   assert.deepEqual(scanSourceText('src/sim/probe.js', 'const s = "a ** b"; // 2 ** 3'), []);
+  const templateSource = ['const s = `', '${', 'Math.random()', '}`;'].join('');
+  assert.ok(
+    scanSourceText('src/sim/probe.js', templateSource)
+      .some((violation) => violation.includes('Math.random')),
+    'template expressions remain visible to the purity scan',
+  );
+  assert.deepEqual(
+    scanSourceText('src/sim/probe.js', 'const s = "Math.random()"; const t = \'Math.random()\';'),
+    [],
+  );
   assert.deepEqual(
     purityViolationsFor('src/net/client/probe.js', 'const w = window.document; const r = Math.random();'),
     [],

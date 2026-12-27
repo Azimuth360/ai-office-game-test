@@ -322,6 +322,61 @@ test('campaign rules reject bad stage lists, rivals and boss endings', () => {
   expectError('CampaignDef', wrongBoss, /need exactly one "overwick" boss stage/);
 });
 
+test('campaign boss stages place the campaign boss once, last, and allow earlier bosses', () => {
+  const clockloft = structuredClone(campaign);
+  clockloft.id = 'grandwicks-clockloft';
+  clockloft.name = 'The Clockloft';
+  clockloft.bossId = 'grandwick';
+  clockloft.stages = [
+    makeStage({
+      id: 'gc-1', title: 'Overwick', objective: 'boss', bossId: 'overwick',
+    }),
+    makeStage({
+      id: 'gc-2', title: 'Kilnmaw', objective: 'boss', bossId: 'kilnmaw',
+    }),
+    makeStage({
+      id: 'gc-3', title: 'Grandwick', objective: 'boss', bossId: 'grandwick',
+    }),
+  ];
+  assert.deepEqual(validate('CampaignDef', clockloft), []);
+
+  const earlyOwnBoss = structuredClone(clockloft);
+  earlyOwnBoss.stages = [
+    makeStage({
+      id: 'gc-1', title: 'Grandwick', objective: 'boss', bossId: 'grandwick',
+    }),
+    makeStage({
+      id: 'gc-2', title: 'Overwick', objective: 'boss', bossId: 'overwick',
+    }),
+    makeStage({
+      id: 'gc-3', title: 'Kilnmaw', objective: 'boss', bossId: 'kilnmaw',
+    }),
+  ];
+  expectError(
+    'CampaignDef',
+    earlyOwnBoss,
+    /need exactly one "grandwick" boss stage, and it must be the last/,
+  );
+
+  const twiceOwnBoss = structuredClone(clockloft);
+  twiceOwnBoss.stages = [
+    makeStage({
+      id: 'gc-1', title: 'Grandwick', objective: 'boss', bossId: 'grandwick',
+    }),
+    makeStage({
+      id: 'gc-2', title: 'Overwick', objective: 'boss', bossId: 'overwick',
+    }),
+    makeStage({
+      id: 'gc-3', title: 'Grandwick Again', objective: 'boss', bossId: 'grandwick',
+    }),
+  ];
+  expectError(
+    'CampaignDef',
+    twiceOwnBoss,
+    /need exactly one "grandwick" boss stage, and it must be the last/,
+  );
+});
+
 test('profile star values must be whole numbers from 0 to 3', () => {
   expectError('ProfileState', createProfile({
     stars: { 'fuse-gauntlet-1': 4 },

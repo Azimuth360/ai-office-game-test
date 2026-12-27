@@ -492,6 +492,11 @@ test('press buffer holds each press for six ticks and consume clears only its ow
   const both = [createInputFrame({ pressed: BUTTON.BOMB | BUTTON.GRAB }), ...neutral().slice(1)];
   buffer.apply(both);
   buffer.consume([makeEvent('input_consumed', 1, { playerId: 1, button: BUTTON.BOMB })]);
+  const isolated = buffer.apply(neutral());
+  assert.ok(
+    (isolated[0].pressed & BUTTON.BOMB) !== 0,
+    'consuming another seat does not clear seat 0 BOMB',
+  );
   buffer.consume([makeEvent('input_consumed', 2, { playerId: 0, button: BUTTON.BOMB })]);
   let applied = buffer.apply(neutral());
   assert.equal(applied[0].pressed & BUTTON.BOMB, 0, 'consume cleared BOMB');
