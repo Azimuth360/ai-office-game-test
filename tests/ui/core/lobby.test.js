@@ -7,12 +7,18 @@ import { CHARACTER_NAMES, deepFreeze } from '../../../src/contracts/constants.js
 import { validate } from '../../../src/contracts/types.js';
 import { createFakeDom } from '../helpers/fake-dom.js';
 import {
-  checkedConfig, itemByLabel, itemByLabelStartingWith, itemLabel, itemsIn,
+  checkedConfig, itemByLabel, itemLabel, itemsIn,
   makeLobby, screenRoot, validateCommands, visibleText,
 } from '../helpers/fixtures.js';
 
 function press(ui, intents, times = 1) {
   for (let i = 0; i < times; i += 1) ui.handleIntents(intents);
+}
+
+function pressDevice(ui, deviceId, intent, times = 1) {
+  for (let i = 0; i < times; i += 1) {
+    ui.handleIntents([{ deviceId, intent }]);
+  }
 }
 
 function openLobby(ui, model) {
@@ -21,35 +27,43 @@ function openLobby(ui, model) {
   ui.showScreen('lobby');
 }
 
-test('lobby shows four seat lines with seat number, character, device and ready', () => {
+test('lobby shows four seat cards with seat number, character, device and ready', () => {
   const { root } = createFakeDom();
   const ui = createUI({ root });
   const lobby = makeLobby({
-    0: { kind: 'human', deviceId: 'kbd', charId: 'tuggs', ready: true },
+    0: { kind: 'human', deviceId: 'kb:left', charId: 'tuggs', ready: true },
     1: { kind: 'bot', deviceId: null, charId: 'pipla', ready: true },
     2: { kind: 'off', deviceId: null, charId: 'mox', ready: false },
     3: { kind: 'off', deviceId: null, charId: 'dob', ready: false },
   });
-  openLobby(ui, { lobby, devices: ['kbd'] });
+  openLobby(ui, { lobby, devices: ['kb:left'] });
   const lobbyRoot = screenRoot(root, 'ui-lobby');
-  const seatItems = itemsIn(lobbyRoot).filter((item) => itemLabel(item).startsWith('Seat '));
-  assert.equal(seatItems.length, 4);
-  assert.match(itemLabel(seatItems[0]), /Seat 1/);
-  assert.ok(itemLabel(seatItems[0]).includes(CHARACTER_NAMES.tuggs));
-  assert.ok(itemLabel(seatItems[0]).includes('kbd'));
-  assert.ok(itemLabel(seatItems[0]).includes('Ready'));
-  assert.match(itemLabel(seatItems[1]), /Seat 2/);
-  assert.ok(itemLabel(seatItems[1]).includes(CHARACTER_NAMES.pipla));
-  assert.ok(itemLabel(seatItems[1]).includes('Bot'));
-  assert.ok(itemLabel(seatItems[1]).includes('Ready'));
-  assert.match(itemLabel(seatItems[2]), /Seat 3/);
-  assert.ok(itemLabel(seatItems[2]).includes('Open'));
-  assert.ok(itemLabel(seatItems[2]).includes('Not ready'));
-  assert.match(itemLabel(seatItems[3]), /Seat 4/);
+  const cards = lobbyRoot.querySelectorAll('.ui-seat-card');
+  assert.equal(cards.length, 4);
+  assert.ok(lobbyRoot.querySelector('.ui-lobby__cards'));
+
+  const first = visibleText(cards[0]);
+  assert.match(first, /Seat 1/);
+  assert.ok(first.includes(CHARACTER_NAMES.tuggs));
+  assert.ok(first.includes('Keyboard left'));
+  assert.ok(first.includes('Ready'));
+
+  const second = visibleText(cards[1]);
+  assert.match(second, /Seat 2/);
+  assert.ok(second.includes(CHARACTER_NAMES.pipla));
+  assert.ok(second.includes('Bot'));
+  assert.ok(second.includes('Ready'));
+
+  const third = visibleText(cards[2]);
+  assert.match(third, /Seat 3/);
+  assert.ok(third.includes('Open'));
+  assert.ok(third.includes('Press a button to join'));
+
+  assert.match(visibleText(cards[3]), /Seat 4/);
   ui.dispose();
 });
 
-test('confirm from an unseated device emits a join action with value deviceId', () => {
+test('confirm from an unseated device joins with deviceId; its other intents do nothing', () => {
   const { root } = createFakeDom();
   const commands = [];
   const ui = createUI({ root, onCommand: (command) => commands.push(command) });
@@ -58,7 +72,6 @@ test('confirm from an unseated device emits a join action with value deviceId', 
   });
   openLobby(ui, { lobby, devices: ['kbd'] });
 
-  // On the first row.
   ui.handleIntents([{ deviceId: 'pad-1', intent: 'confirm' }]);
   let command = commands.at(-1);
   assert.equal(command.type, 'lobby');
@@ -66,20 +79,27 @@ test('confirm from an unseated device emits a join action with value deviceId', 
   assert.equal(validate('UICommand', command).length, 0);
   assert.equal(validate('LobbyAction', command.lobby).length, 0);
 
-  // From any other row too (confirm from a device without a seat joins).
+  // Another unseated device still joins wherever the shared menu focus sits.
   press(ui, ['down'], 4);
   ui.handleIntents([{ deviceId: 'pad-2', intent: 'confirm' }]);
   command = commands.at(-1);
   assert.deepEqual(command.lobby, { type: 'join', seat: null, value: 'pad-2' });
   assert.equal(validate('LobbyAction', command.lobby).length, 0);
 
-  // No join command for left/right on a value row from an unseated device.
-  ui.handleIntents([{ deviceId: 'pad-2', intent: 'right' }]);
-  assert.equal(commands.at(-1).lobby.type, 'setArena');
+  // Up/down/left/right from an unseated device do nothing at all.
+  const before = commands.length;
+  for (const intent of ['up', 'down', 'left', 'right']) {
+    ui.handleIntents([{ deviceId: 'pad-3', intent }]);
+  }
+  assert.equal(commands.length, before);
+
+  // Back from an unseated device navigates back.
+  ui.handleIntents([{ deviceId: 'pad-3', intent: 'back' }]);
+  assert.equal(ui.getScreen(), 'title');
   ui.dispose();
 });
 
-test('confirm from a seated device on its Ready row toggles setReady', () => {
+test('each seated device drives its own card: Ready toggles and Back un-readies or leaves', () => {
   const { root } = createFakeDom();
   const commands = [];
   const ui = createUI({ root, onCommand: (command) => commands.push(command) });
@@ -89,9 +109,17 @@ test('confirm from a seated device on its Ready row toggles setReady', () => {
   });
   openLobby(ui, { lobby, devices: ['kbd', 'pad'] });
 
-  // Focus is on seat 1, held by kbd.
-  ui.handleIntents([{ deviceId: 'kbd', intent: 'confirm' }]);
+  // Cards are independent: pad's confirm on Character stays on seat 1 and does not touch seat 0.
+  ui.handleIntents([{ deviceId: 'pad', intent: 'confirm' }]);
   let command = commands.at(-1);
+  assert.equal(command.lobby.type, 'setChar');
+  assert.equal(command.lobby.seat, 1);
+  assert.notEqual(command.lobby.seat, 0);
+
+  // kbd moves its own card Character -> Colour -> Assist -> Ready and toggles setReady.
+  pressDevice(ui, 'kbd', 'down', 3);
+  ui.handleIntents([{ deviceId: 'kbd', intent: 'confirm' }]);
+  command = commands.at(-1);
   assert.deepEqual(command.lobby, { type: 'setReady', seat: 0, value: true });
   assert.equal(validate('UICommand', command).length, 0);
   assert.equal(validate('LobbyAction', command.lobby).length, 0);
@@ -106,36 +134,76 @@ test('confirm from a seated device on its Ready row toggles setReady', () => {
   command = commands.at(-1);
   assert.deepEqual(command.lobby, { type: 'setReady', seat: 0, value: false });
 
-  // Another device on this seat's row does not toggle it.
-  const before = commands.length;
-  ui.handleIntents([{ deviceId: 'pad', intent: 'confirm' }]);
-  assert.equal(commands.length, before);
+  // Back on a ready player becomes not ready, not a leave.
+  lobby = makeLobby({
+    0: { kind: 'human', deviceId: 'kbd', ready: true },
+    1: { kind: 'human', deviceId: 'pad', ready: true },
+  });
+  ui.setModel({ lobby });
+  ui.handleIntents([{ deviceId: 'kbd', intent: 'back' }]);
+  command = commands.at(-1);
+  assert.deepEqual(command.lobby, { type: 'setReady', seat: 0, value: false });
+
+  // Back on a not-ready player leaves the seat.
+  lobby = makeLobby({
+    0: { kind: 'human', deviceId: 'kbd', ready: false },
+    1: { kind: 'human', deviceId: 'pad', ready: true },
+  });
+  ui.setModel({ lobby });
+  ui.handleIntents([{ deviceId: 'kbd', intent: 'back' }]);
+  command = commands.at(-1);
+  assert.deepEqual(command.lobby, { type: 'leave', seat: 0, value: null });
   ui.dispose();
 });
 
-test('each lobby setting row emits a valid LobbyAction and leaves a deep-frozen model unchanged', () => {
+test('each lobby card and setup row emits a valid LobbyAction and leaves a deep-frozen model unchanged', () => {
   const { root } = createFakeDom();
   const commands = [];
   const ui = createUI({ root, onCommand: (command) => commands.push(command) });
   const lobby = deepFreeze(makeLobby({
-    0: { kind: 'human', deviceId: 'kbd', ready: true },
-    1: { kind: 'bot', deviceId: null, charId: 'pipla', ready: true },
-  }));
+    0: { kind: 'human', deviceId: 'pad:0', ready: true },
+    1: { kind: 'human', deviceId: 'kb:left', ready: true },
+  }, { teamMode: 'teams', botFill: true }));
   const config = checkedConfig();
   const snapshot = JSON.stringify(lobby);
+  const devices = ['pad:0', 'kb:left'];
 
-  const cases = [
-    ['arena', 4, 'right', 'setArena', 'tidelock'],
-    ['rounds', 5, 'right', 'setRounds', 4],
-    ['chaos', 6, 'right', 'setChaos', 3],
-    ['botFill', 7, 'right', 'setBotFill', false],
-    ['difficulty', 8, 'right', 'setDifficulty', 'hard'],
+  const cardCases = [
+    ['character', 0, 'right', 'setChar', 'pipla'],
+    ['colour', 1, 'right', 'setPalette', 1],
+    ['team', 2, 'right', 'setTeam', 1],
+    ['assist', 3, 'right', 'setAssist', 'light'],
+    ['ready', 4, 'right', 'setReady', false],
   ];
+  for (const [row, downs, intent, expectedType, expectedValue] of cardCases) {
+    openLobby(ui, { lobby, startConfig: config, devices });
+    pressDevice(ui, 'pad:0', 'down', downs);
+    ui.handleIntents([{ deviceId: 'pad:0', intent }]);
+    const command = commands.at(-1);
+    assert.equal(command.type, 'lobby', `${row} must emit a lobby command`);
+    assert.equal(command.lobby.type, expectedType, `${row} action type`);
+    assert.equal(command.lobby.seat, 0, `${row} action seat`);
+    assert.equal(command.lobby.value, expectedValue, `${row} action value`);
+    assert.equal(validate('UICommand', command).length, 0);
+    assert.equal(validate('LobbyAction', command.lobby).length, 0);
+  }
 
-  for (const [row, downs, intent, expectedType, expectedValue] of cases) {
-    openLobby(ui, { lobby, startConfig: config, devices: ['kbd'] });
+  const setupCases = [
+    ['teamMode', 0, 'setTeamMode', 'coop'],
+    ['arena', 1, 'setArena', 'tidelock'],
+    ['rounds', 2, 'setRounds', 4],
+    ['botFill', 3, 'setBotFill', false],
+    ['difficulty', 4, 'setDifficulty', 'hard'],
+    ['preset', 5, 'setPreset', 'miniMayhem'],
+    ['chaos', 6, 'setChaos', 3],
+    ['classicStats', 7, 'setClassicStats', true],
+  ];
+  for (const [row, downs, expectedType, expectedValue] of setupCases) {
+    openLobby(ui, { lobby, startConfig: config, devices });
+    ui.handleIntents(['confirm']); // shared menu focus starts on Setup
+    assert.equal(ui.getScreen(), 'setup');
     press(ui, ['down'], downs);
-    ui.handleIntents([intent]);
+    ui.handleIntents(['right']);
     const command = commands.at(-1);
     assert.equal(command.type, 'lobby', `${row} must emit a lobby command`);
     assert.equal(command.lobby.type, expectedType, `${row} action type`);
@@ -146,15 +214,14 @@ test('each lobby setting row emits a valid LobbyAction and leaves a deep-frozen 
   }
 
   // Setup goes to the setup screen and Back returns.
-  openLobby(ui, { lobby, startConfig: config, devices: ['kbd'] });
-  press(ui, ['down'], 9);
+  openLobby(ui, { lobby, startConfig: config, devices });
   ui.handleIntents(['confirm']);
   assert.equal(ui.getScreen(), 'setup');
   ui.handleIntents(['back']);
   assert.equal(ui.getScreen(), 'lobby');
 
   // Start emits a valid UICommand carrying the valid MatchConfig and opens the HUD.
-  press(ui, ['down'], 10);
+  press(ui, ['down']); // shared menu: Setup -> Start
   ui.handleIntents(['confirm']);
   assert.equal(ui.getScreen(), 'hud');
   const start = commands.at(-1);
@@ -183,7 +250,7 @@ test('Start is disabled while startConfig is null and explains why', () => {
   assert.ok(startItem.classList.contains('ui-item--disabled'));
   assert.equal(startItem.getAttribute('aria-disabled'), 'true');
   assert.match(visibleText(startItem), /Nobody/i);
-  press(ui, ['down'], 10);
+  ui.handleIntents(['down']);
   ui.handleIntents(['confirm']);
   assert.equal(ui.getScreen(), 'lobby');
   assert.equal(commands.filter((command) => command.type === 'start').length, 0);
@@ -200,7 +267,6 @@ test('Start is disabled while startConfig is null and explains why', () => {
   startItem = itemByLabel(lobbyRoot, 'Start');
   assert.ok(startItem.classList.contains('ui-item--disabled'));
   assert.match(visibleText(startItem), /Not everyone is ready/i);
-  press(ui, ['down'], 10);
   ui.handleIntents([{ deviceId: 'kbd', intent: 'confirm' }]);
   assert.equal(ui.getScreen(), 'lobby');
   assert.equal(commands.filter((command) => command.type === 'start').length, 0);
@@ -216,8 +282,8 @@ test('Start is disabled while startConfig is null and explains why', () => {
   startItem = itemByLabel(lobbyRoot, 'Start');
   assert.equal(startItem.classList.contains('ui-item--disabled'), false);
   assert.equal(startItem.getAttribute('aria-disabled'), 'false');
-  press(ui, ['down'], 10);
-  ui.handleIntents(['confirm']);
+  pressDevice(ui, 'kbd', 'down', 5); // Character, Colour, Assist, Ready, Setup -> Start
+  ui.handleIntents([{ deviceId: 'kbd', intent: 'confirm' }]);
   assert.equal(ui.getScreen(), 'hud');
   const start = commands.at(-1);
   assert.equal(start.type, 'start');
@@ -225,7 +291,7 @@ test('Start is disabled while startConfig is null and explains why', () => {
   ui.dispose();
 });
 
-test('clicking an empty seat row joins with the pointer device, and clicks drive rows', () => {
+test('clicking an open card joins with the pointer device, and clicks drive card and setup rows', () => {
   const { root } = createFakeDom();
   const commands = [];
   const ui = createUI({ root, onCommand: (command) => commands.push(command) });
@@ -234,24 +300,38 @@ test('clicking an empty seat row joins with the pointer device, and clicks drive
   });
   openLobby(ui, { lobby, startConfig: null, devices: ['kbd', 'pad-free'] });
   const lobbyRoot = screenRoot(root, 'ui-lobby');
+  const cards = lobbyRoot.querySelectorAll('.ui-seat-card');
 
-  // Clicking the empty fourth seat row joins as the first free reported device.
-  const seat4 = itemByLabelStartingWith(lobbyRoot, 'Seat 4:');
-  seat4.click();
+  // Clicking the empty fourth card joins as the first free reported device.
+  cards[3].click();
   let command = commands.at(-1);
   assert.equal(command.type, 'lobby');
   assert.equal(command.lobby.type, 'join');
+  assert.equal(command.lobby.seat, null);
   assert.equal(command.lobby.value, 'pad-free');
 
-  const arena = itemByLabel(lobbyRoot, 'Arena');
+  // Clicking a card value row changes that seat's value.
+  itemByLabel(cards[0], 'Colour').click();
+  command = commands.at(-1);
+  assert.deepEqual(command.lobby, { type: 'setPalette', seat: 0, value: 1 });
+
+  // Setup opens from a card row and its Arena row changes the arena.
+  itemByLabel(cards[0], 'Setup').click();
+  assert.equal(ui.getScreen(), 'setup');
+  const setupRoot = screenRoot(root, 'ui-setup');
+  const arena = itemByLabel(setupRoot, 'Arena');
   arena.click();
   command = commands.at(-1);
   assert.equal(command.lobby.type, 'setArena');
-  assert.equal(command.lobby.value, 'tidelock');
+  assert.equal(command.lobby.seat, null);
+  assert.deepEqual(command.lobby, { type: 'setArena', seat: null, value: 'tidelock' });
+  itemByLabel(setupRoot, 'Back').click();
+  assert.equal(ui.getScreen(), 'lobby');
 
-  const music = itemByLabel(lobbyRoot, 'Start');
-  music.click();
-  assert.equal(ui.getScreen(), 'lobby'); // startConfig is null, so click is a no-op
+  // Start clicked while startConfig is null is a no-op.
+  const startItem = itemByLabel(screenRoot(root, 'ui-lobby'), 'Start');
+  startItem.click();
+  assert.equal(ui.getScreen(), 'lobby');
 
   assert.deepEqual(validateCommands(commands), []);
   for (const cmd of commands) {
@@ -260,7 +340,7 @@ test('clicking an empty seat row joins with the pointer device, and clicks drive
   ui.dispose();
 });
 
-test('tapping a seat toggles human ready and prefers touch for joining an empty seat', () => {
+test('tapping the Ready row toggles ready and prefers touch for joining an open card', () => {
   const { root } = createFakeDom();
   const commands = [];
   const ui = createUI({ root, onCommand: (command) => commands.push(command) });
@@ -269,18 +349,20 @@ test('tapping a seat toggles human ready and prefers touch for joining an empty 
   });
   openLobby(ui, { lobby, startConfig: null, devices: ['kbd', 'pad-free', 'touch'] });
   const lobbyRoot = screenRoot(root, 'ui-lobby');
+  const firstCard = () => lobbyRoot.querySelectorAll('.ui-seat-card')[0];
 
-  itemByLabelStartingWith(lobbyRoot, 'Seat 1:').click();
+  itemByLabel(firstCard(), 'Ready').click();
   assert.deepEqual(commands.at(-1).lobby, { type: 'setReady', seat: 0, value: true });
 
   lobby = makeLobby({
     0: { kind: 'human', deviceId: 'kbd', ready: true },
   });
   ui.setModel({ lobby });
-  itemByLabelStartingWith(lobbyRoot, 'Seat 1:').click();
+  itemByLabel(firstCard(), 'Ready').click();
   assert.deepEqual(commands.at(-1).lobby, { type: 'setReady', seat: 0, value: false });
 
-  itemByLabelStartingWith(lobbyRoot, 'Seat 2:').click();
+  // The first open card joins as touch while touch is free.
+  lobbyRoot.querySelectorAll('.ui-seat-card')[1].click();
   assert.deepEqual(commands.at(-1).lobby, { type: 'join', seat: null, value: 'touch' });
 
   lobby = makeLobby({
@@ -288,10 +370,11 @@ test('tapping a seat toggles human ready and prefers touch for joining an empty 
     1: { kind: 'human', deviceId: 'touch', ready: true },
   });
   ui.setModel({ lobby });
-  itemByLabelStartingWith(lobbyRoot, 'Seat 2:').click();
+  itemByLabel(lobbyRoot.querySelectorAll('.ui-seat-card')[1], 'Ready').click();
   assert.deepEqual(commands.at(-1).lobby, { type: 'setReady', seat: 1, value: false });
 
-  itemByLabelStartingWith(lobbyRoot, 'Seat 3:').click();
+  // Touch now has a seat, so the next open card joins as the next free device.
+  lobbyRoot.querySelectorAll('.ui-seat-card')[2].click();
   assert.deepEqual(commands.at(-1).lobby, { type: 'join', seat: null, value: 'pad-free' });
   assert.deepEqual(validateCommands(commands), []);
   ui.dispose();

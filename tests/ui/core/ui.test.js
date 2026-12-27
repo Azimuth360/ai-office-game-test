@@ -91,7 +91,7 @@ test('every Screen can be reached and left by intents alone, and commands valida
   assert.equal(ui.getScreen(), 'lobby');
   assert.equal(commands.at(-1).lobby.type, 'setMode');
   assert.equal(commands.at(-1).lobby.value, 'battle');
-  walk(ui, ['down'], 9); // four seats, arena, rounds, chaos, bot fill, difficulty -> Setup
+  walk(ui, ['down'], 3); // shared menu has Setup, Start and Back; three downs wrap to Setup
   ui.handleIntents(['confirm']);
   assert.equal(ui.getScreen(), 'setup');
   ui.handleIntents(['back']);
@@ -132,7 +132,7 @@ test('every Screen can be reached and left by intents alone, and commands valida
   ui.setModel({ lobby, startConfig: config, devices: ['kbd', 'pad'] });
   ui.handleIntents(['confirm']);
   assert.equal(ui.getScreen(), 'lobby');
-  walk(ui, ['down'], 10); // to Start
+  walk(ui, ['down'], 1); // shared menu: Setup -> Start
   ui.handleIntents(['confirm']);
   assert.equal(ui.getScreen(), 'hud');
   const startCommand = commands.at(-1);
@@ -228,12 +228,13 @@ test('the same menus work by click', () => {
   });
   ui.setModel({ lobby, startConfig: config, devices: ['kbd'] });
   const lobbyRoot = screenRoot(root, 'ui-lobby');
-  itemByLabel(lobbyRoot, 'Arena').click();
-  assert.equal(commands.at(-1).lobby.type, 'setArena');
-  assert.equal(commands.at(-1).lobby.value, 'tidelock');
   itemByLabel(lobbyRoot, 'Setup').click();
   assert.equal(ui.getScreen(), 'setup');
-  itemByLabel(screenRoot(root, 'ui-setup'), 'Back').click();
+  const setupRoot = screenRoot(root, 'ui-setup');
+  itemByLabel(setupRoot, 'Arena').click();
+  assert.equal(commands.at(-1).lobby.type, 'setArena');
+  assert.equal(commands.at(-1).lobby.value, 'tidelock');
+  itemByLabel(setupRoot, 'Back').click();
   assert.equal(ui.getScreen(), 'lobby');
   itemByLabel(lobbyRoot, 'Start').click();
   assert.equal(ui.getScreen(), 'hud');

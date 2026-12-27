@@ -26,7 +26,7 @@ function press(ui, intents, times = 1) {
   for (let i = 0; i < times; i += 1) ui.handleIntents(intents);
 }
 
-test('stub screens show a heading and a Back item and can be entered and left', () => {
+test('stub screens show a heading and a Back item; the setup panel opens from the lobby', () => {
   const { root } = createFakeDom();
   const ui = createUI({ root });
   ui.handleIntents(['confirm']); // title -> modeSelect
@@ -55,7 +55,7 @@ test('stub screens show a heading and a Back item and can be entered and left', 
   assert.equal(ui.getScreen(), 'modeSelect');
   assert.equal(onlineRoot.hidden, true);
 
-  // Setup-panel stub reached from the lobby.
+  // Setup panel reached from the lobby.
   ui.handleIntents(['confirm']); // Battle -> lobby
   assert.equal(ui.getScreen(), 'lobby');
   const lobbyRoot = screenRoot(root, 'ui-lobby');
@@ -64,6 +64,7 @@ test('stub screens show a heading and a Back item and can be entered and left', 
   const setupRoot = screenRoot(root, 'ui-setup');
   assert.equal(setupRoot.hidden, false);
   assert.equal(setupRoot.querySelector('.ui-heading').textContent, 'Setup');
+  assert.ok(itemByLabel(setupRoot, 'Team mode'));
   assert.ok(itemByLabel(setupRoot, 'Back'));
   itemByLabel(setupRoot, 'Back').click();
   assert.equal(ui.getScreen(), 'lobby');
@@ -72,7 +73,7 @@ test('stub screens show a heading and a Back item and can be entered and left', 
   ui.dispose();
 });
 
-test('both overlays are mounted on every screen and stay hidden as stubs', () => {
+test('both overlays are mounted on every screen and stay hidden when there is nothing to say', () => {
   const { root } = createFakeDom();
   const ui = createUI({ root });
   const layer = root.querySelector('.ui-overlay-layer');

@@ -1,23 +1,21 @@
-// Simple lobby screen. U2 replaces this file with seat cards, teams and assists.
+// Drop-in lobby screen: four seat cards, one focus per device, and a small shared menu.
 // The UI never edits model.lobby: every change is a lobby command and the screen
 // waits for setModel to refresh it.
 
-import { ARENA_NAMES, CHARACTER_NAMES, ENUMS } from '../../contracts/constants.js';
+import { ENUMS } from '../../contracts/constants.js';
 import { createLobbyState } from '../../contracts/types.js';
+import { setHidden } from '../dom.js';
 import { createMenu } from '../menu.js';
+import { cycleCharacter, createSeatCard } from './seat-card.js';
 
-const ARENAS = Object.freeze(ENUMS.ArenaId.filter((id) => id !== 'graybox'));
-const DIFFICULTIES = ENUMS.Difficulty;
 const POINTER_DEVICE = 'pointer';
-
-const capitalise = (text) => (typeof text === 'string' && text.length > 0
-  ? `${text[0].toUpperCase()}${text.slice(1)}`
-  : String(text ?? ''));
+const ASSIST_ORDER = ENUMS.AssistLevel;
+const DIRECT_INTENTS = Object.freeze(['up', 'down', 'left', 'right', 'confirm']);
 
 /**
  * Returns the active lobby state, falling back to a fresh Battle lobby.
  *
- * @param {object} model current UI model
+ * @param {object|null} model current UI model
  * @returns {object} LobbyState-shaped object (never mutated here)
  */
 function lobbyOf(model) {
@@ -25,7 +23,7 @@ function lobbyOf(model) {
 }
 
 /**
- * Finds the seat held by a device.
+ * Finds the human seat held by a device.
  *
  * @param {object} lobby LobbyState-shaped object
  * @param {string} deviceId device identifier
@@ -33,17 +31,19 @@ function lobbyOf(model) {
  */
 function seatIndexFor(lobby, deviceId) {
   if (!deviceId || !Array.isArray(lobby.seats)) return null;
-  const index = lobby.seats.findIndex((seat) => seat && seat.kind !== 'off' && seat.deviceId === deviceId);
+  const index = lobby.seats.findIndex((seat) => seat && seat.kind === 'human'
+    && seat.deviceId === deviceId);
   return index === -1 ? null : index;
 }
 
 /**
- * Picks the device id a pointer/tap acts as. Prefers a free device reported by the
- * app and otherwise uses the stable 'pointer' id.
+ * Picks the device id a pointer/tap acts as. Prefers a free touch device reported by the
+ * app and otherwise the first free reported device, then the stable 'pointer' id.
+ * Never returns a device that already holds a seat.
  *
  * @param {object} lobby LobbyState-shaped object
- * @param {object} model current UI model
- * @returns {string} device id
+ * @param {object|null} model current UI model
+ * @returns {string|null} device id, or null when every candidate already has a seat
  */
 function pointerDeviceId(lobby, model) {
   const devices = Array.isArray(model && model.devices) ? model.devices : [];
@@ -53,35 +53,8 @@ function pointerDeviceId(lobby, model) {
       return deviceId;
     }
   }
-  return POINTER_DEVICE;
-}
-
-/**
- * Describes a seat's device for the four seat lines.
- *
- * @param {object} seat LobbySeat
- * @returns {string} device text
- */
-function deviceText(seat) {
-  if (!seat) return 'Open';
-  if (seat.kind === 'bot') return 'Bot';
-  if (seat.kind === 'off') return 'Open';
-  return seat.deviceId === null || seat.deviceId === undefined || seat.deviceId === ''
-    ? 'Human'
-    : String(seat.deviceId);
-}
-
-/**
- * Current bot difficulty shown by the simple lobby row.
- *
- * @param {object} lobby LobbyState-shaped object
- * @returns {string} Difficulty enum value
- */
-function currentDifficulty(lobby) {
-  const seats = Array.isArray(lobby.seats) ? lobby.seats : [];
-  const active = seats.find((seat) => seat && seat.kind !== 'off');
-  const value = (active && active.difficulty) ?? seats[0]?.difficulty ?? 'normal';
-  return DIFFICULTIES.includes(value) ? value : 'normal';
+  if (seatIndexFor(lobby, POINTER_DEVICE) === null) return POINTER_DEVICE;
+  return null;
 }
 
 /**
@@ -110,7 +83,7 @@ export function startDisabledReason(lobby) {
 }
 
 /**
- * Builds the simple lobby screen.
+ * Builds the drop-in lobby screen.
  *
  * @param {object} ctx UI context from router.js
  * @returns {object} screen factory shape
@@ -118,180 +91,209 @@ export function startDisabledReason(lobby) {
 export function createLobbyScreen(ctx) {
   const root = ctx.el('section', 'ui-screen ui-overlay ui-lobby');
   const heading = ctx.el('h1', 'ui-heading', 'Lobby');
+  const cardsRow = ctx.el('div', 'ui-lobby__cards');
+
+  function readModel() {
+    if (typeof ctx.getModel === 'function') return ctx.getModel();
+    return {};
+  }
 
   function emitLobby(type, seat, value) {
     ctx.emit({
       type: 'lobby',
-      lobby: { type, seat: seat === undefined ? null : seat, value },
-    });
-  }
-
-  function adjustRow(rowId, step) {
-    const model = ctx.getModel();
-    const lobby = lobbyOf(model);
-    const direction = step > 0 ? 1 : step < 0 ? -1 : 0;
-    if (direction === 0) return;
-
-    if (rowId === 'arena') {
-      const currentIndex = ARENAS.indexOf(lobby.arenaId);
-      const start = currentIndex < 0 ? 0 : currentIndex;
-      const next = ARENAS[(start + direction + ARENAS.length) % ARENAS.length];
-      if (next !== lobby.arenaId) emitLobby('setArena', null, next);
-      return;
-    }
-    if (rowId === 'rounds') {
-      const current = Number.isFinite(lobby.roundsToWin) ? lobby.roundsToWin : 3;
-      const next = Math.min(5, Math.max(1, current + direction));
-      if (next !== current) emitLobby('setRounds', null, next);
-      return;
-    }
-    if (rowId === 'chaos') {
-      const current = Number.isFinite(lobby.rules && lobby.rules.chaos) ? lobby.rules.chaos : 0;
-      const next = Math.min(3, Math.max(0, current + direction));
-      if (next !== current) emitLobby('setChaos', null, next);
-      return;
-    }
-    if (rowId === 'botFill') {
-      emitLobby('setBotFill', null, !Boolean(lobby.botFill));
-      return;
-    }
-    if (rowId === 'difficulty') {
-      const current = currentDifficulty(lobby);
-      const currentIndex = DIFFICULTIES.indexOf(current);
-      const next = DIFFICULTIES[(currentIndex + direction + DIFFICULTIES.length) % DIFFICULTIES.length];
-      if (next !== current) emitLobby('setDifficulty', null, next);
-    }
-  }
-
-  function handleSeatConfirm(index, deviceId) {
-    const model = ctx.getModel();
-    const lobby = lobbyOf(model);
-    const seat = Array.isArray(lobby.seats) ? lobby.seats[index] : null;
-    if (!seat) return;
-    if (deviceId === null || deviceId === undefined) {
-      if (seat.kind === 'human') {
-        emitLobby('setReady', index, !seat.ready);
-      } else if (seat.kind === 'off') {
-        emitLobby('join', null, pointerDeviceId(lobby, model));
-      }
-      return;
-    }
-    const actingDevice = deviceId;
-    const ownSeat = seatIndexFor(lobby, actingDevice);
-    if (ownSeat === null) {
-      if (seat.kind === 'off' || seat.deviceId === null || seat.deviceId === undefined) {
-        emitLobby('join', null, actingDevice);
-      }
-      return;
-    }
-    if (ownSeat === index && seat.kind === 'human') {
-      emitLobby('setReady', index, !seat.ready);
-    }
-  }
-
-  function buildItems(model) {
-    const lobby = lobbyOf(model);
-    const seats = Array.isArray(lobby.seats) ? lobby.seats : [];
-    const items = [];
-
-    for (let index = 0; index < 4; index += 1) {
-      const seat = seats[index] ?? {};
-      const character = CHARACTER_NAMES[seat.charId] ?? String(seat.charId ?? '');
-      const ready = seat.ready ? 'Ready' : 'Not ready';
-      items.push({
-        id: `seat-${index}`,
-        label: `Seat ${index + 1}: ${character} \u00B7 ${deviceText(seat)} \u00B7 ${ready}`,
-        kind: 'action',
-        onConfirm: (deviceId) => handleSeatConfirm(index, deviceId),
-      });
-    }
-
-    items.push({
-      id: 'arena',
-      label: 'Arena',
-      kind: 'value',
-      value: ARENA_NAMES[lobby.arenaId] ?? String(lobby.arenaId ?? ''),
-      onAdjust: (step) => adjustRow('arena', step),
-    });
-    items.push({
-      id: 'rounds',
-      label: 'Rounds',
-      kind: 'value',
-      value: String(Number.isFinite(lobby.roundsToWin) ? lobby.roundsToWin : 3),
-      onAdjust: (step) => adjustRow('rounds', step),
-    });
-    items.push({
-      id: 'chaos',
-      label: 'Chaos',
-      kind: 'value',
-      value: String(Number.isFinite(lobby.rules && lobby.rules.chaos) ? lobby.rules.chaos : 0),
-      onAdjust: (step) => adjustRow('chaos', step),
-    });
-    items.push({
-      id: 'botFill',
-      label: 'Bot fill',
-      kind: 'value',
-      value: lobby.botFill ? 'On' : 'Off',
-      onAdjust: (step) => adjustRow('botFill', step),
-    });
-    items.push({
-      id: 'difficulty',
-      label: 'Difficulty',
-      kind: 'value',
-      value: capitalise(currentDifficulty(lobby)),
-      onAdjust: (step) => adjustRow('difficulty', step),
-    });
-    items.push({
-      id: 'setup',
-      label: 'Setup',
-      kind: 'action',
-      onConfirm: () => ctx.go('setup'),
-    });
-
-    const startConfig = model ? model.startConfig : null;
-    const startDisabled = startConfig === null || startConfig === undefined;
-    items.push({
-      id: 'start',
-      label: 'Start',
-      kind: 'action',
-      disabled: startDisabled,
-      hint: startDisabled ? startDisabledReason(lobby) : '',
-      onConfirm: () => {
-        const latest = ctx.getModel();
-        if (!latest || latest.startConfig === null || latest.startConfig === undefined) return;
-        ctx.emit({ type: 'start', config: latest.startConfig });
-        ctx.go('hud');
+      lobby: {
+        type,
+        seat: seat === undefined ? null : seat,
+        value: value === undefined ? null : value,
       },
     });
-    return items;
   }
 
-  const menu = createMenu(ctx, { items: buildItems(ctx.getModel()) });
-  root.append(heading, menu.root);
+  /**
+   * Applies a value-row step on one seat's own card.
+   *
+   * @param {string} rowId row identifier
+   * @param {number} step -1, 0 or 1 from left/right
+   * @param {number} index seat index
+   * @returns {void}
+   */
+  function changeRow(rowId, step, index) {
+    const model = readModel();
+    const lobby = lobbyOf(model);
+    const seats = Array.isArray(lobby.seats) ? lobby.seats : [];
+    const seat = seats[index];
+    if (!seat || seat.kind !== 'human') return;
+    const dir = step > 0 ? 1 : step < 0 ? -1 : 0;
+    if (dir === 0) return;
 
+    if (rowId === 'character') {
+      const next = cycleCharacter(seat.charId, dir, model);
+      if (next !== seat.charId) emitLobby('setChar', index, next);
+      return;
+    }
+    if (rowId === 'colour') {
+      const current = seat.palette === 1 ? 1 : 0;
+      const next = (current + dir + 2) % 2;
+      if (next !== current) emitLobby('setPalette', index, next);
+      return;
+    }
+    if (rowId === 'team') {
+      if (lobby.teamMode !== 'teams') return;
+      const current = seat.team === 1 ? 1 : 0;
+      const next = (current + dir + 2) % 2;
+      if (next !== current) emitLobby('setTeam', index, next);
+      return;
+    }
+    if (rowId === 'assist') {
+      const currentIndex = ASSIST_ORDER.indexOf(seat.assist);
+      const start = currentIndex < 0 ? (dir > 0 ? -1 : 0) : currentIndex;
+      const next = ASSIST_ORDER[(start + dir + ASSIST_ORDER.length) % ASSIST_ORDER.length];
+      if (next !== seat.assist) emitLobby('setAssist', index, next);
+      return;
+    }
+    if (rowId === 'ready') {
+      emitLobby('setReady', index, !Boolean(seat.ready));
+    }
+  }
+
+  function startMatch() {
+    const latest = readModel();
+    if (!latest || latest.startConfig === null || latest.startConfig === undefined) return;
+    ctx.emit({ type: 'start', config: latest.startConfig });
+    ctx.go('hud');
+  }
+
+  function activateRow(rowId) {
+    if (rowId === 'setup') {
+      ctx.go('setup');
+      return;
+    }
+    if (rowId === 'start') startMatch();
+  }
+
+  /**
+   * Simulates a seat's Back: a ready human becomes not ready, otherwise the seat leaves.
+   *
+   * @param {number} index seat index
+   * @returns {void}
+   */
+  function backOnSeat(index) {
+    const model = readModel();
+    const lobby = lobbyOf(model);
+    const seats = Array.isArray(lobby.seats) ? lobby.seats : [];
+    const seat = seats[index];
+    if (!seat || seat.kind !== 'human') return;
+    if (seat.ready) emitLobby('setReady', index, false);
+    else emitLobby('leave', index, null);
+  }
+
+  function joinFromOpenCard() {
+    const model = readModel();
+    const lobby = lobbyOf(model);
+    const deviceId = pointerDeviceId(lobby, model);
+    if (deviceId === null) return;
+    emitLobby('join', null, deviceId);
+  }
+
+  const handlers = {
+    onChange: (rowId, step, index) => changeRow(rowId, step, index),
+    onAction: (rowId) => activateRow(rowId),
+    onJoin: () => joinFromOpenCard(),
+    onBack: (index) => backOnSeat(index),
+    startReason: (lobby) => startDisabledReason(lobby),
+  };
+
+  const cards = [];
+  for (let index = 0; index < 4; index += 1) {
+    const card = createSeatCard(ctx, index, handlers);
+    cards.push(card);
+    cardsRow.appendChild(card.root);
+  }
+
+  function buildSharedItems(model) {
+    const lobby = lobbyOf(model);
+    const startDisabled = !model || model.startConfig === null || model.startConfig === undefined;
+    return [
+      {
+        id: 'setup', label: 'Setup', kind: 'action',
+        onConfirm: () => ctx.go('setup'),
+      },
+      {
+        id: 'start', label: 'Start', kind: 'action',
+        disabled: startDisabled,
+        hint: startDisabled ? startDisabledReason(lobby) : '',
+        onConfirm: startMatch,
+      },
+      {
+        id: 'back', label: 'Back', kind: 'action',
+        onConfirm: () => ctx.back(),
+      },
+    ];
+  }
+
+  const sharedMenu = createMenu(ctx, {
+    className: 'ui-lobby__shared',
+    items: buildSharedItems(readModel()),
+  });
+  const sharedWrap = ctx.el('div', 'ui-lobby__shared-wrap');
+  sharedWrap.appendChild(sharedMenu.root);
+
+  root.append(heading, cardsRow, sharedWrap);
+
+  /**
+   * Refreshes cards and the shared menu from a model snapshot.
+   *
+   * @param {object|null} [model] current UI model
+   * @returns {void}
+   */
   function refresh(model) {
-    menu.setItems(buildItems(model ?? ctx.getModel()));
+    const current = model ?? readModel();
+    const lobby = lobbyOf(current);
+    for (const card of cards) card.update(current, lobby);
+    sharedMenu.setItems(buildSharedItems(current));
+    setHidden(sharedWrap, false);
   }
+
+  refresh(readModel());
 
   return {
     root,
     enter() {
-      menu.resetFocus();
+      for (const card of cards) card.resetFocus();
+      sharedMenu.resetFocus();
     },
     leave() {},
     onIntent(intent, deviceId) {
-      if (intent === 'back') {
-        ctx.back();
-        return;
-      }
-      const model = ctx.getModel();
+      const model = readModel();
       const lobby = lobbyOf(model);
       const fromDevice = typeof deviceId === 'string' && deviceId.length > 0 ? deviceId : null;
-      if (intent === 'confirm' && fromDevice !== null && seatIndexFor(lobby, fromDevice) === null) {
-        emitLobby('join', null, fromDevice);
+
+      if (fromDevice === null) {
+        if (intent === 'back') {
+          ctx.back();
+          return;
+        }
+        sharedMenu.handleIntent(intent, null);
         return;
       }
-      menu.handleIntent(intent, fromDevice);
+
+      const seatIndex = seatIndexFor(lobby, fromDevice);
+      if (seatIndex === null) {
+        if (intent === 'back') {
+          ctx.back();
+          return;
+        }
+        if (intent === 'confirm') emitLobby('join', null, fromDevice);
+        return;
+      }
+
+      if (intent === 'back') {
+        backOnSeat(seatIndex);
+        return;
+      }
+      if (DIRECT_INTENTS.includes(intent)) {
+        cards[seatIndex].handleIntent(intent, fromDevice);
+      }
     },
     refresh,
   };

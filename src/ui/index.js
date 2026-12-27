@@ -23,7 +23,7 @@ import { createOnlineOverlay } from './online/overlay.js';
 import { createHudScreen } from './hud/index.js';
 
 const MODEL_FIELDS = Object.freeze([
-  'lobby', 'startConfig', 'profile', 'campaigns', 'net', 'options', 'devices',
+  'lobby', 'startConfig', 'profile', 'campaigns', 'net', 'options', 'devices', 'arenas',
 ]);
 
 const COMMAND_FIELDS = Object.freeze(['config', 'key', 'value', 'lobby', 'relay', 'room']);
@@ -75,6 +75,7 @@ export function createUI({ root, onCommand = null, storage = null } = {}) {
     net: null,
     options: loaded.values,
     devices: [],
+    arenas: null,
   };
   let disposed = false;
   let titleShown = false;

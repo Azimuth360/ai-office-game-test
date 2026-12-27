@@ -2,8 +2,9 @@
 // enter({ result, view }) tolerates missing or partial data.
 
 import { CHARACTER_NAMES } from '../../contracts/constants.js';
-import { clearChildren, setClass, setHidden, setText } from '../dom.js';
+import { clearChildren, setAttribute, setClass, setHidden, setText } from '../dom.js';
 import { createMenu } from '../menu.js';
+import { teamInfo } from '../lobby/seat-card.js';
 
 const AWARD_LABELS = Object.freeze({
   mvp: 'MVP',
@@ -19,6 +20,15 @@ const MEDAL_LABELS = Object.freeze({
   bonk: 'Bonk',
   wrecker: 'Wrecker',
 });
+
+const AWARD_HELP = Object.freeze({
+  mvp: 'Most points scored in the match',
+  chainBoss: 'Longest chain reaction',
+  bonkArtist: 'Most ricochet knockouts',
+  edgeLord: 'Most ring-outs',
+});
+
+const AID_ICON = '\u25C7';
 
 /**
  * Character display name for a result player, or a safe fallback.
@@ -102,20 +112,56 @@ export function createResultsScreen(ctx) {
   const root = ctx.el('section', 'ui-screen ui-overlay ui-results');
   const heading = ctx.el('h1', 'ui-heading', 'Results');
   const winnerNode = ctx.el('h2', 'ui-results__winner');
+  const teamRow = ctx.el('div', 'ui-results__team');
+  const teamBadge = ctx.el('span', 'ui-team-badge');
+  const teamNameNode = ctx.el('span', 'ui-team-badge__name');
+  teamBadge.appendChild(teamNameNode);
+  teamRow.append(ctx.el('span', 'ui-results__team-label', 'Winning team: '), teamBadge);
+  const classicTag = ctx.el('div', 'ui-results__tag ui-results__tag--classic', 'Classic Stats');
   const playersList = ctx.el('div', 'ui-results__lines');
   const awardsHeading = ctx.el('h2', 'ui-subheading', 'Awards');
   const awardsList = ctx.el('div', 'ui-results__awards');
+  const awardLegend = ctx.el('div', 'ui-results__legend');
   const medalsNode = ctx.el('div', 'ui-results__empty');
+  let lastData = null;
+
+  for (const [award, label] of Object.entries(AWARD_LABELS)) {
+    const guide = ctx.el('div', 'ui-award-guide');
+    const nameNode = ctx.el('span', 'ui-award-guide__name', label);
+    const noteNode = ctx.el('span', 'ui-award-guide__note', AWARD_HELP[award] ?? '');
+    guide.append(nameNode, noteNode);
+    awardLegend.appendChild(guide);
+  }
 
   function render(data) {
     const payload = data && typeof data === 'object' ? data : {};
     const result = payload.result && typeof payload.result === 'object' ? payload.result : null;
     const view = payload.view && typeof payload.view === 'object' ? payload.view : null;
     const outcome = determineOutcome(result, view);
+    const model = typeof ctx.getModel === 'function' ? ctx.getModel() : null;
+    const startConfig = model && model.startConfig && typeof model.startConfig === 'object'
+      ? model.startConfig
+      : null;
+    const slots = startConfig && Array.isArray(startConfig.slots) ? startConfig.slots : [];
 
     setText(winnerNode, outcome.text);
     setClass(winnerNode, 'ui-results__winner--draw', outcome.kind === 'draw');
     setClass(winnerNode, 'ui-results__winner--team', outcome.kind === 'team');
+
+    if (outcome.kind === 'team' && outcome.winnerTeam !== null) {
+      const info = teamInfo(outcome.winnerTeam);
+      teamBadge.className = `ui-team-badge ${info.badgeClass}`;
+      setAttribute(teamBadge, 'data-team', info.id);
+      setAttribute(teamBadge, 'data-pattern', info.pattern);
+      setAttribute(teamBadge, 'data-colour', info.colour);
+      setText(teamNameNode, info.name);
+      setHidden(teamRow, false);
+    } else {
+      setText(teamNameNode, '');
+      setHidden(teamRow, true);
+    }
+
+    setHidden(classicTag, !(result && result.classicStats === true));
 
     clearChildren(playersList);
     const players = result && Array.isArray(result.players) ? result.players : [];
@@ -128,7 +174,19 @@ export function createResultsScreen(ctx) {
         ` \u00B7 Bonk KOs ${player.bonkKos ?? 0}` +
         ` \u00B7 Best chain ${player.bestChain ?? 0}`;
       const isWinner = outcome.kind === 'player' && player.playerId === outcome.winnerId;
-      playersList.appendChild(ctx.el('div', isWinner ? 'ui-result-line ui-result-line--winner' : 'ui-result-line', line));
+      const lineNode = ctx.el('div', isWinner ? 'ui-result-line ui-result-line--winner' : 'ui-result-line', line);
+      const slot = Number.isInteger(player.playerId) ? slots[player.playerId] : null;
+      const assistOn = Boolean(slot) && typeof slot.assist === 'string' && slot.assist !== 'off';
+      if (assistOn) {
+        const flag = ctx.el('span', 'ui-assist-flag');
+        setAttribute(flag, 'aria-label', 'Assist on');
+        const icon = ctx.el('span', 'ui-assist-flag__icon', AID_ICON);
+        setAttribute(icon, 'aria-hidden', 'true');
+        const label = ctx.el('span', 'ui-assist-flag__label', 'Assist on');
+        flag.append(icon, label);
+        lineNode.appendChild(flag);
+      }
+      playersList.appendChild(lineNode);
     }
 
     clearChildren(awardsList);
@@ -179,14 +237,18 @@ export function createResultsScreen(ctx) {
     ],
   });
 
-  root.append(heading, winnerNode, playersList, awardsHeading, awardsList, medalsNode, menu.root);
+  root.append(heading, winnerNode, teamRow, classicTag, playersList, awardsHeading, awardsList,
+    awardLegend, medalsNode, menu.root);
+  setHidden(teamRow, true);
+  setHidden(classicTag, true);
   setHidden(medalsNode, true);
 
   return {
     root,
     enter(data) {
       menu.resetFocus();
-      render(data);
+      lastData = data && typeof data === 'object' ? data : {};
+      render(lastData);
     },
     leave() {
       clearChildren(playersList);
@@ -199,7 +261,9 @@ export function createResultsScreen(ctx) {
       }
       menu.handleIntent(intent, deviceId ?? null);
     },
-    refresh() {},
+    refresh() {
+      if (lastData !== null) render(lastData);
+    },
   };
 }
 
