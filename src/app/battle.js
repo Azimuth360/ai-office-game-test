@@ -14,6 +14,10 @@ import { createStepTimer, createWorstFrameTracker } from './stats.js';
 import { updateOverlay } from './overlay.js';
 import { createSound } from './sound.js';
 import { createRecorder } from './replay.js';
+import { campaignRegistry } from '../campaigns/index.js';
+import {
+  comingSoonStages, createProfileStore, isComingSoonStage, prepareCampaignStart,
+} from './campaign.js';
 
 const DEFAULT_SEED = 0x51a7c0de;
 const MINI_DEBUG_COUNT = 999999;
@@ -152,6 +156,7 @@ export function pauseReleaseEvents(tick) {
  *   lobby?: object,
  *   bomb?: string|number|null,
  *   audio?: import('../contracts/interfaces.js').AudioSystem|null,
+ *   profileStorage?: {getItem: Function, setItem: Function}|null,
  * }} options injected devices and factories
  * @returns {{
  *   advance: (dtMs: number) => object|null,
@@ -178,6 +183,7 @@ export function createBattle(options = {}) {
     lobby: initialLobby = null,
     bomb = null,
     audio = null,
+    profileStorage = null,
   } = options;
 
   assertImplements('InputSource', input);
@@ -202,6 +208,7 @@ export function createBattle(options = {}) {
   const timeScale = typeof getTimeScale === 'function' ? getTimeScale : () => renderer.getTimeScale();
   const debugBomb = normalizeDebugBomb(bomb);
   const sound = createSound(audio);
+  const profileStore = createProfileStore(profileStorage, { campaigns: campaignRegistry });
 
   let fallbackSeed = DEFAULT_SEED;
   /** @returns {number} a uint32 seed from the injected source */
@@ -226,6 +233,7 @@ export function createBattle(options = {}) {
   let lastFrame = null;
   let loadedArena = null;
   let matchEnded = false;
+  let finalResult = null;
   let disposed = false;
   /** @type {string[]|null} device list sent to the UI most recently */
   let sentDevices = null;
@@ -343,6 +351,7 @@ export function createBattle(options = {}) {
     frameTracker = createWorstFrameTracker(300);
     session = nextSession;
     matchEnded = false;
+    finalResult = null;
     lastFrame = null;
 
     const arena = match.getArena();
@@ -367,7 +376,16 @@ export function createBattle(options = {}) {
       return;
     }
     if (command.type === 'start') {
-      if (command.config && typeof command.config === 'object') beginMatch(command.config);
+      if (command.config && typeof command.config === 'object') {
+        const raw = command.config;
+        if (raw.mode === 'campaign') {
+          if (isComingSoonStage(campaignRegistry, raw.campaignId, raw.stage)) return;
+          const previous = profileStore.previousCleared(raw.campaignId, raw.stage);
+          beginMatch(prepareCampaignStart(raw, { campaigns: campaignRegistry, previous }));
+        } else {
+          beginMatch(raw);
+        }
+      }
       return;
     }
     if (command.type === 'resume') {
@@ -396,16 +414,7 @@ export function createBattle(options = {}) {
       return;
     }
     if (command.type === 'quit') {
-      if (match) {
-        if (recorder) recorder.finish(match);
-        disposeCurrentMatch();
-        activeConfig = null;
-        matchEnded = false;
-        lastFrame = null;
-        loadedArena = null;
-        currentSeed = nextSeed();
-        refreshLobbyModel();
-      }
+      putAwayFinishedMatch();
       return;
     }
     if (command.type === 'option') {
@@ -418,6 +427,20 @@ export function createBattle(options = {}) {
       return;
     }
     // Online commands are owned by the UI and its stores.
+  }
+
+  /** Disposes the active match and resets the per-match state the same way Quit does. */
+  function putAwayFinishedMatch() {
+    if (!match) return;
+    if (recorder) recorder.finish(match);
+    disposeCurrentMatch();
+    activeConfig = null;
+    matchEnded = false;
+    finalResult = null;
+    lastFrame = null;
+    loadedArena = null;
+    currentSeed = nextSeed();
+    refreshLobbyModel();
   }
 
   /**
@@ -452,13 +475,13 @@ export function createBattle(options = {}) {
   }
 
   /**
-   * Music for a finished match: victory for a human winner, menu for a draw or all-bot match,
-   * otherwise defeat.
+   * Music for a finished match from its winner fields: victory for a human winner, menu for
+   * a draw or all-bot match, otherwise defeat.
    *
    * @param {object|null} view current MatchView
    * @returns {'victory'|'defeat'|'menu'} music state
    */
-  function outcomeMusic(view) {
+  function winnerOutcomeMusic(view) {
     const winnerId = view && view.matchWinnerId !== undefined ? view.matchWinnerId : null;
     const winnerTeam = view && view.matchWinnerTeam !== undefined ? view.matchWinnerTeam : null;
     if (winnerId === null && winnerTeam === null) return 'menu';
@@ -490,6 +513,27 @@ export function createBattle(options = {}) {
   }
 
   /**
+   * Music for a finished match. Campaigns play victory when the stage was cleared and
+   * defeat otherwise; Battle keeps the winner-based outcome.
+   *
+   * @param {object|null} view current MatchView
+   * @param {object|null} [result] final MatchResult
+   * @returns {'victory'|'defeat'|'menu'} music state
+   */
+  function outcomeMusic(view, result = null) {
+    const mode = view && typeof view.mode === 'string'
+      ? view.mode
+      : (activeConfig ? activeConfig.mode : null);
+    if (mode === 'campaign' && result && typeof result === 'object') {
+      if (result.cleared === true) return 'victory';
+      const legacy = winnerOutcomeMusic(view);
+      if (legacy === 'victory' && view && view.teamMode === 'ffa') return 'victory';
+      return 'defeat';
+    }
+    return winnerOutcomeMusic(view);
+  }
+
+  /**
    * Computes the MusicState that fits the current match and screen state.
    *
    * @returns {string} a MusicState
@@ -504,13 +548,7 @@ export function createBattle(options = {}) {
     }
     if (!view) return 'menu';
     const phase = view.phase;
-    let result = null;
-    try {
-      result = match.getResult();
-    } catch {
-      result = null;
-    }
-    if (matchEnded || phase === 'matchEnd' || result) return outcomeMusic(view);
+    if (matchEnded || phase === 'matchEnd') return outcomeMusic(view, finalResult);
     const mode = view.mode ?? (activeConfig ? activeConfig.mode : null);
     const objectiveKind = view.objective && typeof view.objective === 'object'
       ? view.objective.kind
@@ -545,6 +583,9 @@ export function createBattle(options = {}) {
     playIntentCues(screenBefore, deviceIntents, humansBefore);
 
     const screen = ui.getScreen();
+    if (match && matchEnded && screen !== 'campaign' && screen !== 'results' && screen !== 'hud') {
+      putAwayFinishedMatch();
+    }
     syncControlsHint(screen);
     const devices = input.listDevices();
     if (!sameDevices(devices, sentDevices)) refreshLobbyModel(currentSeed, devices);
@@ -598,8 +639,21 @@ export function createBattle(options = {}) {
       const result = match.getResult();
       if (result) {
         matchEnded = true;
+        finalResult = result;
         if (recorder) recorder.finish(match);
-        ui.showScreen('results', { result: match.getResult(), view: match.getView() });
+        const view = match.getView();
+        const slots = activeConfig && Array.isArray(activeConfig.slots) ? activeConfig.slots : [];
+        const outcome = profileStore.finishMatch(result, slots, { debug: Boolean(debugBomb) });
+        if (!debugBomb) ui.setModel({ profile: outcome.profile });
+        if (result.mode === 'campaign') {
+          ui.showScreen('campaign', {
+            result,
+            stars: outcome.stars,
+            unlocked: outcome.unlocked,
+          });
+        } else {
+          ui.showScreen('results', { result, view });
+        }
       }
     }
     syncMusic();
@@ -607,6 +661,14 @@ export function createBattle(options = {}) {
   }
 
   refreshLobbyModel(currentSeed);
+  ui.setModel({ profile: profileStore.getProfile(), campaigns: campaignRegistry });
+  ui.setModel({ comingSoon: comingSoonStages(campaignRegistry) });
+  if (typeof ui.onCampaignClearLeave === 'function') {
+    ui.onCampaignClearLeave(() => {
+      if (disposed) return;
+      if (match && matchEnded) putAwayFinishedMatch();
+    });
+  }
   syncControlsHint(ui.getScreen());
 
   return {
@@ -621,6 +683,7 @@ export function createBattle(options = {}) {
       lastFrame = null;
       loadedArena = null;
       matchEnded = false;
+      finalResult = null;
       sound.dispose();
       if (typeof ui.dispose === 'function') ui.dispose();
       if (typeof input.dispose === 'function') input.dispose();

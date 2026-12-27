@@ -38,6 +38,50 @@ import maps. Only the repository itself is served; there are no external request
 - Results appear automatically at matchEnd and show the winner, player lines, awards and
   medals.
 
+## Campaigns
+
+- Title -> Mode Select -> Campaign opens the campaign list. Choose a campaign, then a
+  stage on its path. The game selects that campaign, stage and arena in the lobby; one to
+  four devices join and ready up exactly as in Battle, solo or co-op, and Start begins the
+  stage. A campaign stage lasts one round (`roundsToWin` is 1).
+- Clearing a stage opens the campaign clear screen instead of Results. It shows this
+  run's stars (from its medals), the rewards that result unlocked, and the stage time.
+  "Next stage", "Play again", "Try again" and "Stage path" keep the flow on the campaign
+  screens. Battle matches still show the Results screen.
+- Stage rules, rivals, chaos, arena changes and medals come from the stage definitions and
+  the campaign run hook in `src/modes/`. Carried progress for the `emberCarry` and
+  `oneWick` twists (power-ups or hearts from the previous cleared stage) is kept in memory
+  for this page session only. Retrying or replaying a stage uses the newest cleared result
+  of the stage before it; a lost result never replaces a cleared one. After a page reload
+  nothing is carried over, although saved stars, unlocks and best times remain.
+- Campaign music plays Battle during the stage, Boss for a boss objective, then Victory
+  if the stage was cleared and Defeat otherwise. Leaving the clear screen for the list,
+  the title or the lobby puts the finished match away and returns to menu music.
+- Boss stages are still "coming soon" while the boss brains are being built: they are
+  disabled in the stage path and on the clear screen's "Next stage" row with a
+  "Coming soon" hint, and a start command for one is refused. The current boss stages
+  are `fuse-4`, `demo-4`, `wick-1`, `wick-2` and `wick-4`. The switch lives in
+  `BOSSES_READY` in `src/app/campaign.js`.
+
+## What is saved, and how to start over
+
+- The player profile is saved in browser `localStorage` under `fuse-riot.profile`. It
+  holds unlocked rewards (`profile.unlocked`), per-stage stars and best tick times, star
+  tokens, and lifetime totals (matches, wins, KOs, ring-outs, bonk KOs, best chain, bosses).
+  Battle and campaign matches both add to these totals when a match ends; quitting,
+  restarting or playing with the `?bomb` debug option saves nothing. A save that cannot be
+  read is copied to `fuse-riot.profile.backup` and a new profile starts. Missing, damaged
+  or throwing storage never stops a frame; the game simply cannot save.
+- To start over, clear this site's storage or remove the profile key in the browser
+  console and reload:
+
+  ```js
+  localStorage.removeItem('fuse-riot.profile');
+  localStorage.removeItem('fuse-riot.profile.backup');
+  ```
+
+  There is no in-game reset button.
+
 Debug bomb size: add `?bomb=1`, `?bomb=2`, `?bomb=3` or `?bomb=mini` to the page address.
 Tiers 1-3 go through `rules.startTier` and mini gives every active slot a complete
 `PlayerStats` loadout with a high `mini` count, all through the match config. The sim
@@ -88,6 +132,15 @@ Run the long match soaks by hand with
 The J4 soak runs four all-bot matches on every finished arena with replays and post-match
 reachability checks; it takes a few minutes.
 
+The J6 campaign soak runs Fuse Gauntlet stages `fuse-1` to `fuse-3` through `createBattle`
+with Normal bots on the human seats, up to three tries per stage, and prints clears, tries,
+stars and time per stage. Pick crew sizes and seeds through the environment to keep each
+command under two minutes:
+
+```sh
+J6_CREW=1 J6_SEEDS=0x51a7c0de,0x0badf00d node --import ./tools/three-loader.mjs --test tests/integration/j6-campaign.soak.js
+```
+
 The tests never write into the repository. Node resolves the bare specifier `three` through
 `tools/three-loader.mjs`; browsers resolve it through the import map in `index.html`.
 
@@ -98,6 +151,7 @@ The tests never write into the repository. Node resolves the bare specifier `thr
 - `src/sim/`, `src/render/`, `src/arenas/`, `src/input/`, `src/net/`, `src/ai/`, `src/modes/`: game lanes
 - `src/ui/`: screens, menus, HUD, lobby, setup and results
 - `src/app/`: session loop, couch battle app, browser adapters, overlay and error helpers
+- `src/app/campaign.js`: coming-soon stages, carried slots and the profile store
 - `src/app/sound.js`: guarded audio adapter used by the battle app (no-op without audio)
 - `src/app/replay.js`: run-length input replay recorder and deterministic player
 - `src/main.js`: browser objects, resize, animation frames and the error box

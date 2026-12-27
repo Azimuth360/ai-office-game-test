@@ -80,6 +80,7 @@ function readDebugParam() {
 function createUiBridge() {
   let realUi = null;
   const pendingModels = [];
+  const pendingClearLeave = [];
   const ui = {
     showScreen: (...args) => realUi?.showScreen(...args),
     getScreen: () => (realUi ? realUi.getScreen() : 'title'),
@@ -90,6 +91,14 @@ function createUiBridge() {
       if (realUi) realUi.setModel(partial);
       else pendingModels.push(partial);
     },
+    onCampaignClearLeave: (handler) => {
+      if (typeof handler !== 'function') return;
+      if (realUi && typeof realUi.onCampaignClearLeave === 'function') {
+        realUi.onCampaignClearLeave(handler);
+      } else {
+        pendingClearLeave.push(handler);
+      }
+    },
     dispose: () => realUi?.dispose(),
   };
   return {
@@ -97,6 +106,13 @@ function createUiBridge() {
     attach(nextUi) {
       realUi = nextUi;
       for (const partial of pendingModels.splice(0)) realUi.setModel(partial);
+      if (typeof realUi.onCampaignClearLeave === 'function') {
+        for (const handler of pendingClearLeave.splice(0)) {
+          realUi.onCampaignClearLeave(handler);
+        }
+      } else {
+        pendingClearLeave.length = 0;
+      }
     },
   };
 }
@@ -150,6 +166,7 @@ function start() {
     controlsHint: document.getElementById('controls-hint'),
     bomb: readBombParam(),
     audio,
+    profileStorage: readStorage(window),
   });
 
   if (debug) {

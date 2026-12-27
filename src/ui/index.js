@@ -24,6 +24,7 @@ import { createHudScreen } from './hud/index.js';
 
 const MODEL_FIELDS = Object.freeze([
   'lobby', 'startConfig', 'profile', 'campaigns', 'net', 'options', 'devices', 'arenas',
+  'comingSoon',
 ]);
 
 const COMMAND_FIELDS = Object.freeze(['config', 'key', 'value', 'lobby', 'relay', 'room']);
@@ -76,6 +77,7 @@ export function createUI({ root, onCommand = null, storage = null } = {}) {
     options: loaded.values,
     devices: [],
     arenas: null,
+    comingSoon: [],
   };
   let disposed = false;
   let titleShown = false;
@@ -131,12 +133,35 @@ export function createUI({ root, onCommand = null, storage = null } = {}) {
     }
   }
 
+  const campaignClearLeaveHandlers = [];
+  /**
+   * Gives the campaign screen one extra optional hook so leaving its clear view can put
+   * the finished match away without emitting a UI command.
+   *
+   * @param {object} ctx router context
+   * @returns {object} campaign screen context
+   */
+  function campaignScreenContext(ctx) {
+    return {
+      ...ctx,
+      notifyCampaignClearLeave() {
+        for (const handler of campaignClearLeaveHandlers.slice()) {
+          try {
+            handler();
+          } catch {
+            // A listener fault must not stop the screen.
+          }
+        }
+      },
+    };
+  }
+
   const screenFactories = {
     title: createTitleScreen,
     modeSelect: createModeSelectScreen,
     lobby: createLobbyScreen,
     setup: createSetupPanelScreen,
-    campaign: createCampaignScreen,
+    campaign: (ctx) => createCampaignScreen(campaignScreenContext(ctx)),
     online: createOnlineScreen,
     hud: createHudScreen,
     pause: createPauseScreen,
@@ -198,9 +223,13 @@ export function createUI({ root, onCommand = null, storage = null } = {}) {
       syncRootClasses();
       router.refresh();
     },
+    onCampaignClearLeave(handler) {
+      if (typeof handler === 'function') campaignClearLeaveHandlers.push(handler);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      campaignClearLeaveHandlers.length = 0;
       router.dispose();
       if (style.parentNode === root) root.removeChild(style);
       setClass(root, 'ui-root', false);

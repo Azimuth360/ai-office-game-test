@@ -55,6 +55,17 @@ function profileOf(model) {
 }
 
 /**
+ * Reads the coming-soon stage id set from the model.
+ *
+ * @param {object} model current UI model
+ * @returns {Set<string>} coming-soon stage ids
+ */
+function comingSoonOf(model) {
+  const ids = asArray(model.comingSoon).filter((id) => typeof id === 'string' && id !== '');
+  return new Set(ids);
+}
+
+/**
  * State word for a campaign row.
  *
  * @param {object} campaign CampaignDef
@@ -122,6 +133,11 @@ export function createCampaignScreen(ctx) {
   /** @type {Set<string>} unlocks already shown during this screen's session */
   const shownUnlocks = new Set();
 
+  /** Tells the UI shell that the clear view was left so a finished match can be put away. */
+  function notifyClearLeft() {
+    if (typeof ctx.notifyCampaignClearLeave === 'function') ctx.notifyCampaignClearLeave();
+  }
+
   /** Finds one campaign by id in the current model. */
   function findCampaign(id) {
     if (typeof id !== 'string') return null;
@@ -177,6 +193,7 @@ export function createCampaignScreen(ctx) {
   }
 
   function showList(focusId = null) {
+    const wasClear = view === 'clear';
     view = 'list';
     clearData = null;
     activeUnlockKeys = [];
@@ -186,6 +203,7 @@ export function createCampaignScreen(ctx) {
     setHidden(pathView, true);
     setHidden(clearView, true);
     renderList({ resetFocus: true, focusId });
+    if (wasClear) notifyClearLeft();
   }
 
   /** Picks the readable arena name with a safe fallback. */
@@ -210,6 +228,7 @@ export function createCampaignScreen(ctx) {
 
   /** Emits the three lobby commands for a stage and opens the lobby. */
   function chooseStage(campaign, stageIndex, stage) {
+    const leavingClear = view === 'clear';
     const campaignId = typeof campaign.id === 'string' ? campaign.id : '';
     const arenaId = typeof stage.arenaId === 'string' ? stage.arenaId : null;
     ctx.emit({
@@ -225,6 +244,7 @@ export function createCampaignScreen(ctx) {
       lobby: { type: 'setArena', seat: null, value: arenaId },
     });
     ctx.go('lobby');
+    if (leavingClear) notifyClearLeft();
   }
 
   function renderPath(resetFocus = false) {
@@ -234,6 +254,7 @@ export function createCampaignScreen(ctx) {
       return;
     }
     const profile = profileOf(model);
+    const comingSoon = comingSoonOf(model);
     const stages = asArray(campaign.stages);
     const continueIndex = nextStage(campaign, profile);
     const items = [];
@@ -242,6 +263,7 @@ export function createCampaignScreen(ctx) {
     stages.forEach((stage, stageIndex) => {
       if (!isObject(stage)) return;
       const locked = stageIndex > 0 && !isCleared(stages[stageIndex - 1], profile);
+      const soon = typeof stage.id === 'string' && comingSoon.has(stage.id);
       const stars = starsFor(profile, stage);
       const title = typeof stage.title === 'string' && stage.title !== ''
         ? stage.title
@@ -259,6 +281,7 @@ export function createCampaignScreen(ctx) {
         `Par ${formatTime(stage.parTicks)}`,
         rewardsText(stage, profile),
       ];
+      if (soon) hintParts.push('Coming soon');
       if (locked) hintParts.push('Clear the previous stage first');
       stagePositions.set(stageIndex, items.length);
       items.push({
@@ -267,7 +290,7 @@ export function createCampaignScreen(ctx) {
         kind: 'action',
         value: `${starShapes(stars)} \u00B7 ${starWords(stars)}`,
         hint: hintParts.join(' \u00B7 '),
-        disabled: locked,
+        disabled: locked || soon,
         onConfirm: () => chooseStage(campaign, stageIndex, stage),
       });
     });
@@ -291,13 +314,18 @@ export function createCampaignScreen(ctx) {
     if (resetFocus) {
       pathMenu.resetFocus();
       const focusStage = continueIndex >= 0 ? continueIndex : 0;
-      const focusPosition = stagePositions.get(focusStage) ?? 0;
+      let focusPosition = stagePositions.get(focusStage) ?? 0;
+      if (items[focusPosition] && items[focusPosition].disabled) {
+        const firstEnabled = items.findIndex((item) => !item.disabled);
+        focusPosition = firstEnabled >= 0 ? firstEnabled : 0;
+      }
       if (focusPosition > 0) pathMenu.focus(focusPosition);
     }
   }
 
   function openPath(campaign, resetFocus = true) {
     if (!isObject(campaign)) return;
+    const wasClear = view === 'clear';
     selectedCampaignId = typeof campaign.id === 'string' ? campaign.id : null;
     view = 'path';
     clearData = null;
@@ -308,6 +336,7 @@ export function createCampaignScreen(ctx) {
     setHidden(pathView, false);
     setHidden(clearView, true);
     renderPath(resetFocus);
+    if (wasClear) notifyClearLeft();
   }
 
   /** Emits the stage choice for the next or repeated stage, if it still exists. */
@@ -376,6 +405,7 @@ export function createCampaignScreen(ctx) {
       return;
     }
     const { result, stars, cleared, campaignId, stage: stageIndex } = clearData;
+    const comingSoon = comingSoonOf(model);
     const campaign = findCampaign(campaignId) ?? findCampaign(selectedCampaignId);
     const stages = campaign ? asArray(campaign.stages) : [];
     const stage = isObject(stages[stageIndex]) ? stages[stageIndex] : null;
@@ -409,12 +439,16 @@ export function createCampaignScreen(ctx) {
 
     const items = [];
     if (cleared) {
-      const hasNext = isObject(stages[stageIndex + 1]);
+      const nextStage = isObject(stages[stageIndex + 1]) ? stages[stageIndex + 1] : null;
+      const hasNext = nextStage !== null;
       if (hasNext) {
+        const nextSoon = typeof nextStage.id === 'string' && comingSoon.has(nextStage.id);
         items.push({
           id: 'next',
           label: 'Next stage',
           kind: 'action',
+          disabled: nextSoon,
+          hint: nextSoon ? 'Coming soon' : '',
           onConfirm: () => nextStageAction(),
         });
       } else {
@@ -452,7 +486,14 @@ export function createCampaignScreen(ctx) {
       });
     }
     clearMenu.setItems(items);
-    if (resetFocus) clearMenu.resetFocus();
+    if (resetFocus) {
+      clearMenu.resetFocus();
+      const focused = items[clearMenu.getFocusIndex()];
+      if (focused && focused.disabled) {
+        const firstEnabled = items.findIndex((item) => !item.disabled);
+        if (firstEnabled >= 0) clearMenu.focus(firstEnabled);
+      }
+    }
   }
 
   function renderCurrent() {
