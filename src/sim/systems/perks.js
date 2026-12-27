@@ -12,11 +12,11 @@ function auxOf(ctx) {
   const { aux } = ctx.state;
   if (!aux.perks || typeof aux.perks !== 'object') {
     aux.perks = {
-      pulled: [], pulling: [], drift: [], launched: [], flare: [], flick: [], heldPump: [],
+      pulled: [], pulling: [], drift: [], launched: [], flare: [], flick: [], heldPump: [], pressedPump: [],
     };
   }
   const perks = aux.perks;
-  for (const key of ['pulled', 'pulling', 'drift', 'launched', 'flare', 'flick', 'heldPump']) {
+  for (const key of ['pulled', 'pulling', 'drift', 'launched', 'flare', 'flick', 'heldPump', 'pressedPump']) {
     if (!Array.isArray(perks[key])) perks[key] = [];
   }
   return perks;
@@ -58,6 +58,7 @@ export function init(ctx) {
   ctx.state.aux.perks = {
     pulled: [], pulling: [], drift: [], launched: [], flare: [], flick: [],
     heldPump: ctx.state.players.map(() => false),
+    pressedPump: ctx.state.players.map(() => false),
   };
   for (const player of ctx.state.players) {
     player.perkCharges = 0;
@@ -79,9 +80,12 @@ export function tick(ctx) {
   const aux = auxOf(ctx);
   const { state } = ctx;
   aux.pulled = [];
+  // A launch ends when the player stands again and is no faster than they can walk.
   aux.launched = aux.launched.filter((id) => {
     const player = state.players[id];
-    return player && player.active && player.alive && player.hearts > 0 && !player.grounded;
+    return player && player.active && player.alive && player.hearts > 0
+      && (!player.grounded || player.vel.y > 0
+        || len2(player.vel.x, player.vel.z) > effective.speed(ctx, player) + EPSILON);
   });
   aux.drift = aux.drift.filter((entry) => {
     const player = state.players[entry.playerId];
@@ -120,10 +124,11 @@ function flickToMini(ctx, player, bomb) {
 export function act(ctx, player, input) {
   const aux = auxOf(ctx);
   const held = ((input && input.held ? input.held : 0) & BUTTON.PUMP) !== 0;
-  const pressed = (((input && input.pressed ? input.pressed : 0) & BUTTON.PUMP) !== 0)
-    || (ctx.pressed ? ctx.pressed(player, BUTTON.PUMP) : false);
-  const wasHeld = aux.heldPump[player.id] === true;
-  const pressEdge = pressed || (held && !wasHeld);
+  // The press buffer shows one press for several ticks, so only the first of them is a new press.
+  const pressed = ((input && input.pressed ? input.pressed : 0) & BUTTON.PUMP) !== 0;
+  const pressEdge = (pressed && aux.pressedPump[player.id] !== true)
+    || (held && aux.heldPump[player.id] !== true);
+  aux.pressedPump[player.id] = pressed;
   aux.heldPump[player.id] = held;
   const carried = player.carryingId === null
     ? null

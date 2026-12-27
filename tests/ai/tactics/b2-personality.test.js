@@ -26,7 +26,8 @@ function duelPumps(charId, seed) {
   const slots = createSlots(['bot', 'human', 'off', 'off'], 'hard');
   slots[0].charId = charId;
   const sim = createSim({
-    seed, arena: FLAT, slots, rules: createMatchRules({ chaos: 0, startHearts: 3 }), boss: null,
+    // Classic Stats, because this counts held ticks, and with character stats a slow pumper simply holds longer.
+    seed, arena: FLAT, slots, rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true }), boss: null,
   });
   const state = sim.getState();
   Object.assign(state.players[0], { pos: at(-4, 0, 0), vel: at(0, 0, 0), grounded: true });

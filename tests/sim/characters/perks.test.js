@@ -6,11 +6,12 @@ import {
 } from '../../../src/contracts/constants.js';
 import { blastRadiusFor, statsFor } from '../../../src/contracts/battle-rules.js';
 import { len2 } from '../../../src/contracts/dmath.js';
+import { createPressBuffer } from '../../../src/net/press-buffer.js';
 import { stepTick } from '../../../src/sim/step.js';
 import * as effective from '../../../src/sim/effective.js';
 import {
   addBomb, addBombAtFeet, flatArena, framesFor, makeArena, makeCharSim, makeCtxFor,
-  neutralFrames, place, stepOne,
+  inputFrame, neutralFrames, place, stepOne,
 } from './helpers.js';
 
 const triggers = (events, perkId) => events.filter(
@@ -366,4 +367,27 @@ test('demolitionCharge promotes a standard Tier 2 blast against cover, crates an
     assert.ok(warned);
     assert.equal(warned.ticks, wanted, `${charId}: bridge warning`);
   }
+});
+
+test('quickFlick counts one press once, through the real press buffer', () => {
+  // The buffer repeats a press for six ticks. A press from before the grab must not reach the new bomb.
+  const play = (grabAt, pumpFrom, pumpTicks) => {
+    const sim = makeCharSim({ chars: ['fenn'], arena: flatArena() });
+    const state = sim.getState();
+    const player = place(state.players[0], -30, 0, -15, { x: 1, z: 0 });
+    const bomb = addBombAtFeet(state, player, { fuseTicks: 10000 });
+    const buffer = createPressBuffer();
+    for (let tick = 0; tick < 30; tick++) {
+      const pressed = (tick === grabAt ? BUTTON.GRAB : 0) | (tick === pumpFrom ? BUTTON.PUMP : 0);
+      const held = tick >= pumpFrom && tick < pumpFrom + pumpTicks ? BUTTON.PUMP : 0;
+      buffer.consume(sim.step(buffer.apply(framesFor(0, inputFrame({ pressed, held })).slice(0, 4))));
+    }
+    assert.equal(player.carryingId, bomb.id);
+    return bomb.variant;
+  };
+  assert.equal(play(3, 0, 1), 'standard', 'tapped and released before the grab');
+  assert.equal(play(2, 0, 6), 'standard', 'held across the grab');
+  assert.equal(play(0, 10, 3), 'mini', 'a tap after the grab');
+  assert.equal(play(0, 10, 0), 'mini', 'pressed and released within one tick');
+  assert.equal(play(0, 10, 9), 'standard', 'held one tick too long');
 });

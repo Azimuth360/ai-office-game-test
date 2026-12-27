@@ -2,11 +2,9 @@
 // S1 uses the base rules plus player stats, rules.startTier and overcharge. Later cards edit only this file.
 import { ASSIST, BOMB, BOMB_MINI, BONK, BRIDGE, CHAIN, GRAVITY, PERKS, PLAYER } from '../contracts/constants.js';
 import { blastRadiusFor, perkFor, statsFor } from '../contracts/battle-rules.js';
-import { len2 } from '../contracts/dmath.js';
 
 const SLOWPOKE_SPEED_FACTOR = 0.5;
 const LEAKY_FUSE_FACTOR = 0.5;
-const EPSILON = 1e-9;
 
 /** True for a PlayerState, and false for bombs, debris and other bodies that also carry an id. */
 function isPlayerState(subject) {
@@ -191,7 +189,7 @@ export function maxHearts(ctx, player) {
 
 /**
  * Whether walking is refused at a ledge for this player.
- * A launched player may slide or fall off until grounded again, while falling at walking speed or less.
+ * A launched player may slide or fall off. perks.tick ends that once the player is back at walking speed.
  * @param {object} ctx
  * @param {object} player
  * @returns {boolean}
@@ -200,11 +198,7 @@ export function ledgeGuard(ctx, player) {
   const p = playerOf(ctx, player);
   if (!p || !assistOf(p).ledgeGuard) return false;
   const launched = perksAux(ctx)?.launched;
-  if (Array.isArray(launched) && launched.includes(p.id) && !p.grounded) {
-    const speed = len2(p.vel.x, p.vel.z);
-    if (p.vel.y <= 0 && speed <= PLAYER.speed + EPSILON) return false;
-  }
-  return true;
+  return !(Array.isArray(launched) && launched.includes(p.id));
 }
 
 /**

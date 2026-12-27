@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { ASSIST, BOMB, BUTTON, PLAYER } from '../../../src/contracts/constants.js';
 import { len2, rotate2 } from '../../../src/contracts/dmath.js';
 import * as effective from '../../../src/sim/effective.js';
+import * as perks from '../../../src/sim/systems/perks.js';
 import {
   ASSIST_LEVELS, addBomb, addBombAtFeet, flatArena, framesFor, ledgeArena,
   makeCharSim, makeCtxFor, neutralFrames, place, stepOne,
@@ -173,7 +174,7 @@ test('a full-assist player stays on the ledge when walking, then is rung out by 
   }
 });
 
-test('a launched full-assist player may slide or fall off until grounded again', () => {
+test('a launched full-assist player may slide or fall off until standing at walking speed', () => {
   const { ctx, player } = makeCtxFor({
     charId: 'tuggs', assist: 'full', arena: flatArena(),
     rules: { classicStats: true, startHearts: 3 },
@@ -182,17 +183,16 @@ test('a launched full-assist player may slide or fall off until grounded again',
   player.grounded = false;
   player.vel = { x: 2, y: -1, z: 0 };
   ctx.hooks.onLaunch(player);
-  assert.equal(effective.ledgeGuard(ctx, player), false, 'falling no faster than walk speed');
-
-  player.vel = { x: PLAYER.speed + 1, y: -1, z: 0 };
-  assert.equal(effective.ledgeGuard(ctx, player), true, 'too fast');
-
-  player.vel = { x: 2, y: 1, z: 0 };
-  assert.equal(effective.ledgeGuard(ctx, player), true, 'rising');
-
-  player.vel = { x: 2, y: -1, z: 0 };
-  player.grounded = true;
-  assert.equal(effective.ledgeGuard(ctx, player), true, 'grounded again');
+  const guardedAfterTick = (vel, grounded) => {
+    player.vel = vel;
+    player.grounded = grounded;
+    perks.tick(ctx);
+    return effective.ledgeGuard(ctx, player);
+  };
+  assert.equal(guardedAfterTick({ x: 2, y: -1, z: 0 }, false), false, 'falling');
+  assert.equal(guardedAfterTick({ x: 2, y: 1, z: 0 }, false), false, 'rising');
+  assert.equal(guardedAfterTick({ x: PLAYER.speed + 1, y: 0, z: 0 }, true), false, 'landed, still sliding');
+  assert.equal(guardedAfterTick({ x: PLAYER.speed, y: 0, z: 0 }, true), true, 'back at walking speed');
 });
 
 test('startHearts and loadout are not raised twice, and a round above PLAYER.maxHearts keeps its hearts', () => {
