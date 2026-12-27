@@ -291,6 +291,19 @@ export function act(ctx, player, input) {
 }
 
 /**
+ * Throws the bomb a player is carrying without a button press, for butterfingers.
+ * @param {object} ctx
+ * @param {object} player
+ * @returns {void}
+ */
+export function forceThrow(ctx, player) {
+  if (player.carryingId === null) return;
+  const bomb = bombOf(ctx, player.carryingId);
+  if (bomb === null || bomb.carrierId !== player.id) return;
+  throwBomb(ctx, player, bomb);
+}
+
+/**
  * True when a ball centred at (x, y, z) overlaps any arena solid, crate or ramp.
  * @param {object} ctx
  * @param {number} x

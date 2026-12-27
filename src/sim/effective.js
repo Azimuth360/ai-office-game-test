@@ -3,6 +3,9 @@
 import { BOMB, BOMB_MINI, BONK, BRIDGE, CHAIN, GRAVITY, PLAYER } from '../contracts/constants.js';
 import { blastRadiusFor } from '../contracts/battle-rules.js';
 
+const SLOWPOKE_SPEED_FACTOR = 0.5;
+const LEAKY_FUSE_FACTOR = 0.5;
+
 /** Resolves a player state from a player, a bomb's owner or null. @returns {object|null} */
 function playerOf(ctx, subject) {
   if (!subject || typeof subject !== 'object') return null;
@@ -32,6 +35,7 @@ export function speed(ctx, player) {
       value *= bomb.variant === 'mini' ? BOMB_MINI.carrySpeed : BOMB.carrySpeed[bomb.tier - 1];
     }
   }
+  if (p && p.curse && p.curse.kind === 'slowpoke') value *= SLOWPOKE_SPEED_FACTOR;
   return value;
 }
 
@@ -84,7 +88,9 @@ export function bombGravity(ctx, bomb) {
  */
 export function fuseTicks(ctx, subject, variant) {
   const resolved = variant ?? (subject && typeof subject.variant === 'string' ? subject.variant : 'standard');
-  return resolved === 'mini' ? BOMB_MINI.fuseTicks : BOMB.fuseTicks;
+  const base = resolved === 'mini' ? BOMB_MINI.fuseTicks : BOMB.fuseTicks;
+  const p = playerOf(ctx, subject);
+  return p && p.curse && p.curse.kind === 'leakyFuse' ? Math.floor(base * LEAKY_FUSE_FACTOR) : base;
 }
 
 /**
