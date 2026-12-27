@@ -15,7 +15,7 @@
 //
 // Not covered: loss of cover to an earlier blast, bombs that a blast will launch, knockback, and body contact.
 import {
-  BOMB, BOMB_MINI, BOMB_PHYSICS, CHAIN, DT, GRAVITY, MUTATORS, PLAYER, SUDDEN_DEATH,
+  BOMB, BOMB_MINI, BOMB_PHYSICS, CHAIN, DT, GRAVITY, MUTATORS, PLAYER, PROPS, SUDDEN_DEATH,
 } from '../contracts/constants.js';
 import { len2 } from '../contracts/dmath.js';
 import { boxDistanceXZ, segmentHitsBox } from '../contracts/types.js';
@@ -160,6 +160,37 @@ export function bombSource(state, sink, nav) {
   }
 }
 
+/** @type {DangerSource} Barrels, crystals and mines: armed ones wait for a blast; primed ones count down. */
+export function propSource(state, sink) {
+  for (const p of state.props) {
+    if (p.status === 'spent') continue;
+    const def = PROPS[p.kind];
+    if (!def) continue;
+    const tick = p.status === 'primed' ? state.tick + Math.max(1, p.ticks) : SAFE;
+    sink.charge({
+      id: p.id, tick, spots: [{ x: p.pos.x, y: p.pos.y + def.height / 2, z: p.pos.z }],
+      radius: def.blastRadius, tier: def.tier, variant: 'standard', size: def.radius, lag: def.primeTicks,
+    });
+    if (p.status === 'armed' && def.triggerRadius > 0) {
+      sink.zone({ tick: 0, min: p.pos, max: p.pos, radius: def.triggerRadius });
+    }
+  }
+}
+
+/** @type {DangerSource} A warned bridge or crumble deck, deadly at its top from its collapse tick. */
+export function bridgeSource(state, sink, nav) {
+  for (const s of state.solids) {
+    if (s.stage !== 'warning') continue;
+    const def = nav.arena.solids.find((entry) => entry.id === s.id);
+    if (!def || (def.kind !== 'bridge' && def.kind !== 'crumble')) continue;
+    sink.zone({
+      tick: state.tick + s.ticks,
+      min: { x: def.min.x, y: def.max.y, z: def.min.z },
+      max: { x: def.max.x, y: def.max.y, z: def.max.z },
+    });
+  }
+}
+
 /**
  * EXTENSION POINT. Everything that is dangerous is listed here.
  *
@@ -177,7 +208,7 @@ export const DANGER_SOURCES = Object.freeze([bombSource]);
  * tests/ai/core/danger.test.js adds its own props and bridges to that one.
  * @type {readonly DangerSource[]}
  */
-export const BOT_SOURCES = Object.freeze([...DANGER_SOURCES]);
+export const BOT_SOURCES = Object.freeze([...DANGER_SOURCES, propSource, bridgeSource]);
 
 // ---- Hits ----
 
