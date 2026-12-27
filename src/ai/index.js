@@ -1,11 +1,14 @@
 // B1 bot entry point: layered navigation, danger prediction and the basic choice order.
 import { createObservation, difficultyFor } from './difficulty.js';
 import { botSpeed, decide } from './choice.js';
-import { DANGER_SOURCES, mapsFor } from './danger.js';
+import { BOT_SOURCES, mapsFor } from './danger.js';
 import { dangerSources } from './boss/index.js';
+import { brace, createNotice, keepFooting, withEdgeRisk } from './launch.js';
+import { rivalBias, weightFor } from './personality.js';
 import { createWorkspace } from './search.js';
+import { createTactics } from './tactics.js';
 
-const SOURCES = Object.freeze([...DANGER_SOURCES, ...dangerSources]);
+const SOURCES = Object.freeze([...BOT_SOURCES, ...dangerSources]);
 
 const neutralFrame = () => ({ moveX: 0, moveZ: 0, held: 0, pressed: 0 });
 
@@ -19,11 +22,16 @@ const neutralFrame = () => ({ moveX: 0, moveZ: 0, held: 0, pressed: 0 });
  * @returns {{think: (state: object) => object}}
  */
 export function createBot({ playerId, difficulty, seed, arena }) {
-  const { nav, danger } = mapsFor(arena, SOURCES);
+  const maps = mapsFor(arena, SOURCES);
+  const { nav } = maps;
+  const danger = withEdgeRisk(nav, maps.danger);
   const config = difficultyFor(difficulty);
   const observation = createObservation(danger, nav, config);
+  const notice = createNotice(config.reaction);
   const ws = createWorkspace(nav.count);
   const rngHolder = { rng: (seed ?? 0) >>> 0 };
+  const tactics = createTactics({ difficulty, seed: rngHolder.rng });
+  const memory = { waitSince: 0, waitedAt: -1e9, roam: -1, roamUntil: 0, route: null, routeUntil: 0, routeVersion: -1 };
   let lastFrame = neutralFrame();
 
   return {
@@ -44,6 +52,8 @@ export function createBot({ playerId, difficulty, seed, arena }) {
 
       danger.update(state);
       observation.observe(state);
+      const own = (blast) => state.bombs.some((b) => b.id === blast.id && b.ownerId === playerId);
+      const noticed = notice(state, danger.blasts()).filter((b) => tactics.limits.bracesForAll || own(b));
       const me = state.players?.[playerId];
       if (!me || !me.active || !me.alive || me.hearts <= 0) {
         lastFrame = neutralFrame();
@@ -52,7 +62,9 @@ export function createBot({ playerId, difficulty, seed, arena }) {
       const start = nav.cellAt(me.pos);
       const speed = botSpeed(me, state);
       const frame = decide({
-        nav, danger, view: observation.view, ws, state, me, playerId, start, speed, rngHolder,
+        nav, danger, view: observation.view, ws, state, me, playerId, start, speed, rngHolder, tactics, memory,
+        weights: weightFor(me.charId),
+        bias: (rival) => rivalBias(state, me, rival),
       });
       const valid = {
         moveX: Number.isFinite(frame.moveX) ? frame.moveX : 0,
@@ -65,6 +77,10 @@ export function createBot({ playerId, difficulty, seed, arena }) {
         valid.moveX /= d;
         valid.moveZ /= d;
       }
+      const stick = brace(nav, noticed, state, me, { x: valid.moveX, z: valid.moveZ }, speed);
+      const kept = keepFooting(nav, state, me, stick, speed);
+      valid.moveX = kept.x;
+      valid.moveZ = kept.z;
       lastFrame = valid;
       return valid;
     },

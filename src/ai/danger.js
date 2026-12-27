@@ -172,6 +172,13 @@ export function bombSource(state, sink, nav) {
  */
 export const DANGER_SOURCES = Object.freeze([bombSource]);
 
+/**
+ * What bots play with. `index.js` uses this list. New sources go here and not in DANGER_SOURCES, because
+ * tests/ai/core/danger.test.js adds its own props and bridges to that one.
+ * @type {readonly DangerSource[]}
+ */
+export const BOT_SOURCES = Object.freeze([...DANGER_SOURCES]);
+
 // ---- Hits ----
 
 /** The point of a body's height nearest to a blast. */

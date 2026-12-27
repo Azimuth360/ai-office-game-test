@@ -5,11 +5,17 @@ import { blastRadiusFor } from '../contracts/battle-rules.js';
 import { len2 } from '../contracts/dmath.js';
 import { rngNext } from '../contracts/types.js';
 import { SAFE } from './danger.js';
+import { inWall } from './launch.js';
+import { pickupReach } from './personality.js';
 import { LINK } from './nav.js';
 import { findEscape, findPath, speedOf } from './search.js';
+import { scoreBlast } from './tactics.js';
 
 export const APPROACH_RADIUS = 1.25;
 export const CRATE_RADIUS = 1.3;
+const ROUTE_TICKS = 8; // how long a way is followed before it looks again
+const ROAM_TICKS = 180; // longest time on the way to one random cell
+const HOLD_TICKS = 150; // longest wait outside a danger zone
 
 const distXZ = (ax, az, bx, bz) => len2(ax - bx, az - bz);
 
@@ -35,12 +41,27 @@ function nearTarget(nav, cell, pos, radius, vertical) {
 export function decide(ctx) {
   const { nav, danger, view, ws, state, me, start, speed, rngHolder } = ctx;
   if (start < 0) return idleFrame();
+  const { tactics } = ctx;
+
+  // 0. A bomb in the hands, or one it is about to pick up, comes before everything: it must not be forgotten.
+  const handled = tactics.carrying(ctx, walk) ?? tactics.cooking(ctx);
+  if (handled !== null) return handled;
 
   // 1. Survive.
   if (view.at(start) !== SAFE) {
     const escape = findEscape(ws, nav, view, start, speed, 0);
     if (escape !== null) return moveFrame(ctx, escape.path, false);
     return idleFrame();
+  }
+
+  // A way it found a moment ago is still good. Searching costs more than everything else a bot does.
+  const { memory } = ctx;
+  if (memory.route !== null) {
+    const i = state.tick < memory.routeUntil && memory.routeVersion === nav.version ? memory.route.indexOf(start) : -1;
+    if (i >= 0 && i < memory.route.length - 1 && view.canStep(start, memory.route[i + 1])) {
+      return walk(ctx, memory.route.slice(i));
+    }
+    memory.route = null;
   }
 
   // 2. Get inside the ring in time.
@@ -81,9 +102,9 @@ export function decide(ctx) {
         return best;
       };
       const route = findPath(ws, nav, view, start, speed, {
-        goal, mode: 'cost', heuristic,
+        goal, mode: 'cost', heuristic, maxCost: pickupReach(ctx.weights),
       });
-      if (route !== null) return moveFrame(ctx, route.path, false);
+      if (route !== null) return walk(ctx, route.path);
     }
   }
 
@@ -95,6 +116,8 @@ export function decide(ctx) {
     opponents.push(other);
   }
   if (opponents.length > 0) {
+    const planned = tactics.choose(ctx, walk, tryPlace);
+    if (planned !== null) return planned;
     const goal = (cell) => {
       for (const other of opponents) {
         if (nearTarget(nav, cell, other.pos, APPROACH_RADIUS, 0.85)) return true;
@@ -113,7 +136,7 @@ export function decide(ctx) {
       goal, mode: 'cost', heuristic,
     });
     if (route !== null) {
-      if (route.path.length > 1) return moveFrame(ctx, route.path, false);
+      if (route.path.length > 1) return walk(ctx, route.path);
       if (tryPlace(ctx)) return moveFrame(ctx, route.path, true);
     }
   }
@@ -142,15 +165,16 @@ export function decide(ctx) {
       goal, mode: 'cost', heuristic,
     });
     if (route !== null) {
-      if (route.path.length > 1) return moveFrame(ctx, route.path, false);
+      if (route.path.length > 1) return walk(ctx, route.path);
       if (tryPlace(ctx)) return moveFrame(ctx, route.path, true);
     }
   }
 
-  // 6. Roam to a seeded random walkable cell.
+  // 6. Roam to a seeded random walkable cell, and stay with it until it is there or the way is closed.
   for (let attempt = 0; attempt < 4; attempt++) {
-    let target = -1;
-    for (let tries = 0; tries < 12; tries++) {
+    const keep = attempt === 0 && state.tick < memory.roamUntil && memory.roam !== start && nav.open[memory.roam];
+    let target = keep ? memory.roam : -1;
+    for (let tries = 0; target < 0 && tries < 12; tries++) {
       const pick = Math.floor(rngNext(rngHolder) * nav.count);
       if (pick !== start && nav.open[pick]) { target = pick; break; }
     }
@@ -160,13 +184,15 @@ export function decide(ctx) {
     const route = findPath(ws, nav, view, start, speed, {
       goal, mode: 'cost', heuristic,
     });
-    if (route !== null && route.path.length > 1) return moveFrame(ctx, route.path, false);
+    if (route === null || route.path.length < 2) { memory.roamUntil = 0; continue; }
+    if (!keep) { memory.roam = target; memory.roamUntil = state.tick + ROAM_TICKS; }
+    return walk(ctx, route.path);
   }
   return idleFrame();
 }
 
 /**
- * Attempts to place a bomb when the bot is at a target, only if a trial finds a safe escape.
+ * Whether to place a bomb here: only if a trial finds a safe way out and it would not hit a teammate.
  * @param {object} ctx
  * @returns {boolean}
  */
@@ -177,18 +203,44 @@ export function tryPlace(ctx) {
   let owned = 0;
   for (const bomb of state.bombs || []) if (bomb.ownerId === me.id) owned += 1;
   if (owned >= limit) return false;
+  // Two bombs on one spot do no more than one, and are twice as hard to get away from.
+  const isHere = (p) => len2(distXZ(p.x, p.z, me.pos.x, me.pos.z), p.y - me.pos.y) < 1;
+  if (state.bombs.some((b) => b.phase === 'resting' && isHere(b.pos))) return false;
   const tier = me.overchargeTicks > 0 ? 2 : 1;
   const variant = 'standard';
   const radius = blastRadiusFor({
     variant, tier, fireUps: Math.min(me.stats?.fire ?? 0, PLAYER.maxFireUps),
   });
   const centre = { x: me.pos.x, y: me.pos.y + BOMB.radius[tier - 1], z: me.pos.z };
+  const others = { ...state, players: state.players.filter((p) => p.id !== me.id) };
+  const plan = { pos: centre, radius, tier, variant, ticks: BOMB.fuseTicks };
+  if (scoreBlast({ nav, state: others, me, weights: ctx.weights }, plan).friends.length > 0) return false;
   const trial = danger.trial({ pos: centre, radius, tier, variant });
   const goal = (cell) => trial.at(cell) === SAFE;
   const route = findPath(ws, nav, trial, start, speed, {
     goal, mode: 'time', startTime: 0,
   });
   return route !== null;
+}
+
+/**
+ * Walks along a path that is not an escape. It waits outside a cell that is about to explode: with one foot in, it
+ * would turn round to survive, then try again, several times a second. It does not wait forever, because some hazards
+ * never stop.
+ */
+function walk(ctx, path) {
+  const { nav, view, start, state, memory } = ctx;
+  if (path.length > 1 && view.at(path[1]) !== SAFE && view.at(start) === SAFE) {
+    if (state.tick - memory.waitedAt > HOLD_TICKS) memory.waitSince = state.tick;
+    memory.waitedAt = state.tick;
+    if (state.tick - memory.waitSince < HOLD_TICKS) return idleFrame();
+  }
+  if (memory.route === null) {
+    memory.route = path;
+    memory.routeUntil = state.tick + ROUTE_TICKS;
+    memory.routeVersion = nav.version; // a deck that falls makes a new grid
+  }
+  return moveFrame(ctx, path, false);
 }
 
 function moveFrame(ctx, path, place) {
@@ -264,6 +316,8 @@ function chooseDirection(nav, state, me, start, target) {
   let bestClear = -Infinity;
   for (const [ax, az] of candidates) {
     if (stepBlocked(state, me, ax, az)) continue;
+    const [x, z] = [me.pos.x + ax * step, me.pos.z + az * step];
+    if (inWall(nav.walls, x, z, me.pos.y, PLAYER.height, PLAYER.radius - 0.01)) continue;
     const progress = ax * dx + az * dz;
     const px = me.pos.x + ax * step;
     const pz = me.pos.z + az * step;
@@ -322,6 +376,7 @@ function idleFrame() {
  */
 export function botSpeed(me, state) {
   const character = CHARACTER_REGISTRY[me.charId];
-  const move = character && character.stats ? character.stats.move : 1;
+  // Quick characters plan at normal speed, so that an escape never depends on a bonus the rules may have turned off.
+  const move = Math.min(1, character && character.stats ? character.stats.move : 1);
   return speedOf(me, state, move);
 }
