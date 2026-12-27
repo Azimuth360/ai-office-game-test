@@ -5,26 +5,79 @@ import { assertImplements } from './contracts/interfaces.js';
 import { createSim } from './sim/index.js';
 import { createRenderer } from './render/index.js';
 import { createInput } from './input/index.js';
-import { getArena } from './arenas/index.js';
+import { createBot, createBossBrain } from './ai/index.js';
+import { getArena, listArenas } from './arenas/index.js';
+import { createMatch } from './modes/index.js';
 import { createLocalTransport, createPressBuffer } from './net/index.js';
-import { createBrowserInput, createBrowserRenderer } from './app/browser.js';
+import { createUI } from './ui/index.js';
+import { createBrowserInput, createBrowserRenderer, readStorage } from './app/browser.js';
 import { showError } from './app/error-box.js';
-import { createGame } from './app/game.js';
+import { createBattle } from './app/battle.js';
 
 let started = false;
 
+/** @returns {object|null} the page's error box */
 function getErrorBox() {
   return document.getElementById('error-box');
 }
 
-/** Builds and runs the walkabout. Throws on startup failure so the caller can report it. */
+/**
+ * Reads the debug bomb size from ?bomb=mini, 1, 2 or 3.
+ *
+ * @returns {string|null} the accepted value, or null
+ */
+function readBombParam() {
+  try {
+    const search = typeof window.location?.search === 'string' ? window.location.search : '';
+    const value = new URLSearchParams(search).get('bomb');
+    if (value === 'mini' || value === '1' || value === '2' || value === '3') return value;
+  } catch {
+    // A malformed address simply means no debug bomb size.
+  }
+  return null;
+}
+
+/**
+ * A UI-shaped bridge used while createUI boots. createUI may call onCommand before it returns,
+ * so the battle controller and this bridge already exist; model updates wait until the real UI is ready.
+ *
+ * @returns {{ui: object, attach: (realUi: object) => void}} bridge and attach hook
+ */
+function createUiBridge() {
+  let realUi = null;
+  const pendingModels = [];
+  const ui = {
+    showScreen: (...args) => realUi?.showScreen(...args),
+    getScreen: () => (realUi ? realUi.getScreen() : 'title'),
+    update: (...args) => realUi?.update(...args),
+    handleEvents: (...args) => realUi?.handleEvents(...args),
+    handleIntents: (...args) => realUi?.handleIntents(...args),
+    setModel: (partial) => {
+      if (realUi) realUi.setModel(partial);
+      else pendingModels.push(partial);
+    },
+    dispose: () => realUi?.dispose(),
+  };
+  return {
+    ui,
+    attach(nextUi) {
+      realUi = nextUi;
+      for (const partial of pendingModels.splice(0)) realUi.setModel(partial);
+    },
+  };
+}
+
+/** Builds and runs the game. Throws on startup failure so the caller can report it. */
 function start() {
   const canvas = document.getElementById('game-canvas');
   if (!canvas) throw new Error('missing #game-canvas');
+  const root = document.getElementById('ui-root');
+  if (!root) throw new Error('missing #ui-root');
   document.title = TITLE;
 
   const factories = {
-    createSim, createRenderer, createInput, getArena, createLocalTransport, createPressBuffer,
+    createMatch, createSim, createRenderer, createInput, createBot, createBossBrain,
+    getArena, listArenas, createLocalTransport, createPressBuffer,
   };
   for (const [name, factory] of Object.entries(factories)) {
     if (typeof factory !== 'function') throw new Error(`missing factory ${name}`);
@@ -40,12 +93,25 @@ function start() {
     createInput,
   }));
 
-  const game = createGame({
+  // Create battle before createUI: createUI can emit option commands while it is still starting.
+  const bridge = createUiBridge();
+  const battle = createBattle({
     input,
     renderer,
-    overlay: document.getElementById('debug-overlay'),
+    ui: bridge.ui,
+    seedSource: () => (Math.random() * 0x100000000) >>> 0,
+    factories,
     now: () => performance.now(),
+    overlay: document.getElementById('debug-overlay'),
+    bomb: readBombParam(),
   });
+
+  const ui = assertImplements('UI', createUI({
+    root,
+    onCommand: (command) => battle.handleCommand(command),
+    storage: readStorage(window),
+  }));
+  bridge.attach(ui);
 
   /** Keeps the drawing buffer matched to the full-window canvas. */
   function resize() {
@@ -62,7 +128,7 @@ function start() {
     const dtMs = now - last;
     last = now;
     try {
-      game.advance(dtMs);
+      battle.advance(dtMs);
     } catch (error) {
       showError(getErrorBox(), error, TITLE, true);
       return; // stop the animation loop: an error is final
