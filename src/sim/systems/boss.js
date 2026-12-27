@@ -25,6 +25,8 @@ const BOSS_CLEARANCE = 3;
 const PROP_CLEARANCE = 1;
 const CRATE_HALF = 0.5;
 const CRATE_HEIGHT = 1;
+const START_RANGE = 4;
+const START_CLEARANCE = 5;
 const PROBE_POINTS = Object.freeze([
   [0, 0], [PROBE_OFFSET, 0], [-PROBE_OFFSET, 0], [0, PROBE_OFFSET], [0, -PROBE_OFFSET],
 ]);
@@ -70,8 +72,11 @@ const inXZ = (box, x, z) => x >= box.min.x && x <= box.max.x && z >= box.min.z &
  * @returns {void}
  */
 export function init(ctx) {
-  if (!ctx.state.boss) return;
+  const { boss } = ctx.state;
+  if (!boss) return;
   ctx.state.aux.boss = makeAux();
+  const def = ctx.config.boss;
+  if (def && !canStand(ctx, def, boss.pos.x, boss.pos.z)) moveToRoomiestSpot(ctx, boss, def);
 }
 
 /** Copies a finite vec3, or returns null when any coordinate is broken. */
@@ -144,17 +149,61 @@ function permanentGround(ctx, x, z) {
   return best;
 }
 
-/** The permanent ground height at the centre when all five probes are safe, else null. */
-function safeStepGround(ctx, boss, x, z) {
-  let centre = null;
-  for (let i = 0; i < PROBE_POINTS.length; i++) {
-    const [ox, oz] = PROBE_POINTS[i];
+/**
+ * The permanent ground height at (x, z) when the four probes round it are within `rise` of it, else null.
+ * It depends on the place alone, so the boss can always walk back to where it came from.
+ */
+function soundGround(ctx, x, z, rise = MAX_STEP_RISE) {
+  const centre = permanentGround(ctx, x, z);
+  if (centre === null) return null;
+  for (const [ox, oz] of PROBE_POINTS) {
     const ground = permanentGround(ctx, x + ox, z + oz);
-    if (ground === null) return null;
-    if (Math.abs(ground - boss.pos.y) > MAX_STEP_RISE + EPSILON) return null;
-    if (i === 0) centre = ground;
+    if (ground === null || Math.abs(ground - centre) > rise + EPSILON) return null;
   }
   return centre;
+}
+
+/** Sound ground no more than one step above or below the boss, else null. */
+function safeStepGround(ctx, boss, x, z) {
+  const ground = soundGround(ctx, x, z);
+  if (ground === null || Math.abs(ground - boss.pos.y) > MAX_STEP_RISE + EPSILON) return null;
+  return ground;
+}
+
+/** True when the whole body fits at (x, z) on sound ground, clear of permanent walls. */
+function canStand(ctx, def, x, z) {
+  const y = soundGround(ctx, x, z);
+  if (y === null) return false;
+  return !ctx.arena.solids.some((solid) => solid.max.y > y + PLAYER.stepHeight
+    && solid.min.y < y + def.height && boxDistanceXZ(solid, x, z) < def.radius);
+}
+
+/**
+ * For an arena whose centre is a bridge or a void: starts the boss at the flat whole-metre spot with the most
+ * places to stand within 4 m, away from player spawns. Ties go to the spot nearest the centre, then to the
+ * first in z and x order. With no such spot the boss stays where it is.
+ */
+function moveToRoomiestSpot(ctx, boss, def) {
+  const { arena } = ctx;
+  const spots = [];
+  for (let z = Math.ceil(arena.boundsMin.z); z <= arena.boundsMax.z; z++) {
+    for (let x = Math.ceil(arena.boundsMin.x); x <= arena.boundsMax.x; x++) {
+      if (canStand(ctx, def, x, z)) spots.push({ x, y: permanentGround(ctx, x, z), z });
+    }
+  }
+  const spawns = [...arena.spawns, ...arena.rivalSpawns];
+  let best = null;
+  for (const spot of spots) {
+    if (soundGround(ctx, spot.x, spot.z, 0) === null) continue;
+    if (spawns.some((spawn) => len2(spawn.x - spot.x, spawn.z - spot.z) < START_CLEARANCE)) continue;
+    const room = spots.filter((other) => len2(other.x - spot.x, other.z - spot.z) <= START_RANGE
+      && Math.abs(other.y - spot.y) <= MAX_STEP_RISE).length;
+    const away = len2(spot.x, spot.z);
+    if (best === null || room > best.room || (room === best.room && away < best.away - EPSILON)) {
+      best = { spot, room, away };
+    }
+  }
+  if (best !== null) boss.pos = { ...best.spot };
 }
 
 /** Breaks every live crate that touches the boss body at its current position. */
@@ -272,7 +321,9 @@ function waxTarget(ctx, boss, command) {
   }
   target.x = Math.min(arena.boundsMax.x, Math.max(arena.boundsMin.x, target.x));
   target.z = Math.min(arena.boundsMax.z, Math.max(arena.boundsMin.z, target.z));
-  const ground = groundHeightAt(arena, ctx.state, target.x, target.z, Infinity);
+  // The floor under the target first: the highest surface there may be a bridge over the player's head.
+  const ground = groundHeightAt(arena, ctx.state, target.x, target.z, target.y)
+    ?? groundHeightAt(arena, ctx.state, target.x, target.z, Infinity);
   if (ground === null) return { x: boss.pos.x, y: boss.pos.y, z: boss.pos.z };
   return { x: target.x, y: ground, z: target.z };
 }
