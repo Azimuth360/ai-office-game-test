@@ -64,3 +64,45 @@ export function createStepTimer(now = defaultNow) {
     },
   };
 }
+
+const WORST_FRAME_WINDOW = 300;
+
+/**
+ * Tracks the longest dtMs of the newest frames for the debug overlay.
+ * A new match creates a fresh tracker so the reading starts from zero.
+ *
+ * @param {number} [capacity] number of recent frames to keep
+ * @returns {{add: (dtMs: number) => void, worstMs: () => number, count: () => number}}
+ */
+export function createWorstFrameTracker(capacity = WORST_FRAME_WINDOW) {
+  const limit = Number.isInteger(capacity) && capacity > 0 ? capacity : WORST_FRAME_WINDOW;
+  const samples = new Float64Array(limit);
+  let writeIndex = 0;
+  let size = 0;
+  return {
+    /**
+     * Adds one frame time. Non-finite or negative values count as zero.
+     *
+     * @param {number} dtMs frame time in milliseconds
+     * @returns {void}
+     */
+    add(dtMs) {
+      const value = typeof dtMs === 'number' && Number.isFinite(dtMs) && dtMs > 0 ? dtMs : 0;
+      samples[writeIndex] = value;
+      writeIndex = (writeIndex + 1) % limit;
+      if (size < limit) size += 1;
+    },
+    /** @returns {number} the longest frame time still in the window */
+    worstMs() {
+      let worst = 0;
+      for (let index = 0; index < size; index += 1) {
+        if (samples[index] > worst) worst = samples[index];
+      }
+      return worst;
+    },
+    /** @returns {number} how many frames are currently in the window */
+    count() {
+      return size;
+    },
+  };
+}

@@ -48,8 +48,23 @@ applies one temporary named rule function to every match, but it now only pins
 `rules.chaos = 0` because mutators do not exist yet; the lobby's `rules.suddenDeath` value
 passes through (true by default).
 
-The debug overlay in the bottom-right corner shows the current tick, the median update
-step time in milliseconds and the renderer's draw calls.
+Sound starts after the first key press, click/tap or gamepad press: browsers only allow audio
+after a user gesture, so the page unlocks the audio context on `keydown`, `pointerdown`,
+`touchend` and gamepad button presses. If the browser has no audio support the game runs
+silently. Options (music and SFX volume, mute, night mode, reduced motion) apply immediately
+from the options screen, including values restored from saved storage.
+
+With `?debug=1` the bottom-right overlay shows `tick T | step S ms | worst W ms | draw D`:
+the current tick, the median update step time, the longest real frame time of the last 300
+match frames, and the renderer's draw calls. The worst reading is reset by a new match.
+
+With `?debug=1` the page also defines `window.fuseRiotReplay()`. Calling it in the browser
+console returns the current or last match's replay as a JSON string:
+`JSON.stringify` the replay object, save that text, and play it back with `playReplay` from
+`src/app/replay.js`, for example from Node with the same factories:
+`playReplay(JSON.parse(text), { createSim, createBot, createBossBrain, getArena })`.
+The replay records the exact human inputs passed to the match after the transport and press
+buffer, so playing it back reproduces the match hash, tick count and result.
 
 ## Verify
 
@@ -67,7 +82,11 @@ directly with the vendored Three.js loader:
 node --import ./tools/three-loader.mjs --test 'tests/**/*.test.js'
 ```
 
-Run the long match soak by hand with `node --import ./tools/three-loader.mjs --test tests/integration/j3-matches.soak.js`.
+Run the long match soaks by hand with
+`node --import ./tools/three-loader.mjs --test tests/integration/j3-matches.soak.js` and
+`node --import ./tools/three-loader.mjs --test tests/integration/j4-matches.soak.js`.
+The J4 soak runs 16 all-bot matches over the four arenas with replays and post-match
+reachability checks; it takes a few minutes.
 
 The tests never write into the repository. Node resolves the bare specifier `three` through
 `tools/three-loader.mjs`; browsers resolve it through the import map in `index.html`.
@@ -79,6 +98,8 @@ The tests never write into the repository. Node resolves the bare specifier `thr
 - `src/sim/`, `src/render/`, `src/arenas/`, `src/input/`, `src/net/`, `src/ai/`, `src/modes/`: game lanes
 - `src/ui/`: screens, menus, HUD, lobby, setup and results
 - `src/app/`: session loop, couch battle app, browser adapters, overlay and error helpers
+- `src/app/sound.js`: guarded audio adapter used by the battle app (no-op without audio)
+- `src/app/replay.js`: run-length input replay recorder and deterministic player
 - `src/main.js`: browser objects, resize, animation frames and the error box
 - `src/app/game.js` and `src/app/walkabout.js`: unchanged walkabout helpers from J1, not used by `src/main.js`
 - `tools/`: offline verification helper scripts

@@ -10,6 +10,7 @@ import { getArena, listArenas } from './arenas/index.js';
 import { createMatch } from './modes/index.js';
 import { createLocalTransport, createPressBuffer } from './net/index.js';
 import { createUI } from './ui/index.js';
+import { createAudio } from './audio/index.js';
 import { createBrowserInput, createBrowserRenderer, readStorage } from './app/browser.js';
 import { showError } from './app/error-box.js';
 import { createBattle } from './app/battle.js';
@@ -19,6 +20,24 @@ let started = false;
 /** @returns {object|null} the page's error box */
 function getErrorBox() {
   return document.getElementById('error-box');
+}
+
+/**
+ * Builds the Web Audio context factory used by the audio lane. Missing or refused
+ * constructors return null so the game can run silently.
+ *
+ * @returns {() => object|null} factory for a browser AudioContext
+ */
+function createAudioContextFactory() {
+  return () => {
+    try {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (typeof Ctor !== 'function') return null;
+      return new Ctor();
+    } catch {
+      return null;
+    }
+  };
 }
 
 /**
@@ -108,6 +127,13 @@ function start() {
     createInput,
   }));
 
+  let audio = null;
+  try {
+    audio = createAudio({ contextFactory: createAudioContextFactory(), storage: null });
+  } catch {
+    audio = null;
+  }
+
   // Create battle before createUI: createUI can emit option commands while it is still starting.
   const bridge = createUiBridge();
   const debug = readDebugParam();
@@ -123,7 +149,66 @@ function start() {
     overlay: debug ? debugOverlay : null,
     controlsHint: document.getElementById('controls-hint'),
     bomb: readBombParam(),
+    audio,
   });
+
+  if (debug) {
+    window.fuseRiotReplay = () => JSON.stringify(battle.getReplay());
+  }
+
+  /** Unlocks audio from a user gesture. Safe to repeat; a rejected promise is ignored. */
+  function unlockAudio() {
+    if (!audio) return;
+    try {
+      const pending = audio.unlock();
+      if (pending && typeof pending.then === 'function') {
+        Promise.resolve(pending).then(undefined, () => {});
+      }
+    } catch {
+      // Audio unlock must never stop the game.
+    }
+  }
+
+  window.addEventListener('keydown', unlockAudio);
+  window.addEventListener('pointerdown', unlockAudio);
+  window.addEventListener('touchend', unlockAudio);
+
+  const gamepadDown = new Set();
+  /** Unlocks audio when a gamepad button goes down, since some browsers count that gesture. */
+  function checkGamepadUnlock() {
+    if (!audio) return;
+    let pads = [];
+    try {
+      const navigatorObject = window.navigator;
+      pads = typeof navigatorObject?.getGamepads === 'function'
+        ? navigatorObject.getGamepads()
+        : [];
+    } catch {
+      return;
+    }
+    if (!pads) return;
+    let pressed = false;
+    for (let padIndex = 0; padIndex < pads.length; padIndex += 1) {
+      const pad = pads[padIndex];
+      if (!pad) continue;
+      const buttons = Array.isArray(pad.buttons) ? pad.buttons : [];
+      for (let buttonIndex = 0; buttonIndex < buttons.length; buttonIndex += 1) {
+        const button = buttons[buttonIndex];
+        const down = Boolean(button && (button.pressed === true
+          || (typeof button.value === 'number' && button.value > 0.5)));
+        const key = `${padIndex}:${buttonIndex}`;
+        if (down) {
+          if (!gamepadDown.has(key)) {
+            gamepadDown.add(key);
+            pressed = true;
+          }
+        } else {
+          gamepadDown.delete(key);
+        }
+      }
+    }
+    if (pressed) unlockAudio();
+  }
 
   const ui = assertImplements('UI', createUI({
     root,
@@ -146,6 +231,7 @@ function start() {
   function frame(now) {
     const dtMs = now - last;
     last = now;
+    checkGamepadUnlock();
     try {
       battle.advance(dtMs);
     } catch (error) {

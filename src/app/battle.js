@@ -10,13 +10,20 @@ import { createBot, createBossBrain } from '../ai/index.js';
 import { getArena, listArenas } from '../arenas/index.js';
 import { createLocalTransport, createPressBuffer } from '../net/index.js';
 import { createSession } from './session.js';
-import { createStepTimer } from './stats.js';
+import { createStepTimer, createWorstFrameTracker } from './stats.js';
 import { updateOverlay } from './overlay.js';
+import { createSound } from './sound.js';
+import { createRecorder } from './replay.js';
 
 const DEFAULT_SEED = 0x51a7c0de;
 const MINI_DEBUG_COUNT = 999999;
 export const CONTROLS_HINT_TEXT = 'Space, Enter or gamepad A: join and confirm. '
   + 'In play: move with WASD, arrows or stick, bomb with Space, Enter or A.';
+
+/** Menu intents that play a cue, mapped to the cue name. Pause has no cue. */
+const INTENT_CUES = Object.freeze({
+  up: 'move', down: 'move', left: 'move', right: 'move', confirm: 'confirm', back: 'back',
+});
 
 /** A complete PlayerStats loadout for the mini debug option. */
 const MINI_LOADOUT = Object.freeze({
@@ -144,6 +151,7 @@ export function pauseReleaseEvents(tick) {
  *   getTimeScale?: () => number,
  *   lobby?: object,
  *   bomb?: string|number|null,
+ *   audio?: import('../contracts/interfaces.js').AudioSystem|null,
  * }} options injected devices and factories
  * @returns {{
  *   advance: (dtMs: number) => object|null,
@@ -169,6 +177,7 @@ export function createBattle(options = {}) {
     getTimeScale = null,
     lobby: initialLobby = null,
     bomb = null,
+    audio = null,
   } = options;
 
   assertImplements('InputSource', input);
@@ -192,6 +201,7 @@ export function createBattle(options = {}) {
   const stepNow = typeof now === 'function' ? now : () => 0;
   const timeScale = typeof getTimeScale === 'function' ? getTimeScale : () => renderer.getTimeScale();
   const debugBomb = normalizeDebugBomb(bomb);
+  const sound = createSound(audio);
 
   let fallbackSeed = DEFAULT_SEED;
   /** @returns {number} a uint32 seed from the injected source */
@@ -210,6 +220,8 @@ export function createBattle(options = {}) {
   let transport = null;
   let pressBuffer = null;
   let timer = null;
+  let recorder = null;
+  let frameTracker = createWorstFrameTracker(300);
   let activeConfig = null;
   let lastFrame = null;
   let loadedArena = null;
@@ -307,8 +319,12 @@ export function createBattle(options = {}) {
     const nextTransport = factories.createLocalTransport();
     const nextPressBuffer = factories.createPressBuffer();
     const nextTimer = createStepTimer(stepNow);
+    const nextRecorder = createRecorder(config);
     const timedMatch = {
-      update: (humanInputs) => nextTimer.measure(() => nextMatch.update(humanInputs)),
+      update: (humanInputs) => {
+        nextRecorder.record(humanInputs);
+        return nextTimer.measure(() => nextMatch.update(humanInputs));
+      },
       snapshot: () => nextMatch.snapshot(),
     };
     const nextSession = createSession({
@@ -323,11 +339,14 @@ export function createBattle(options = {}) {
     transport = nextTransport;
     pressBuffer = nextPressBuffer;
     timer = nextTimer;
+    recorder = nextRecorder;
+    frameTracker = createWorstFrameTracker(300);
     session = nextSession;
     matchEnded = false;
     lastFrame = null;
 
     const arena = match.getArena();
+    sound.setArena(arena.id);
     renderer.loadArena(arena);
     loadedArena = arena;
   }
@@ -378,6 +397,7 @@ export function createBattle(options = {}) {
     }
     if (command.type === 'quit') {
       if (match) {
+        if (recorder) recorder.finish(match);
         disposeCurrentMatch();
         activeConfig = null;
         matchEnded = false;
@@ -388,7 +408,124 @@ export function createBattle(options = {}) {
       }
       return;
     }
-    // Option and online commands are owned by the UI and its stores.
+    if (command.type === 'option') {
+      const { key, value } = command;
+      if (key === 'musicVolume') sound.setVolume('music', value);
+      else if (key === 'sfxVolume') sound.setVolume('sfx', value);
+      else if (key === 'muted') sound.setMuted(value === 1);
+      else if (key === 'nightMode') sound.setNightMode(value === 1);
+      else if (key === 'reducedMotion') renderer.setReducedMotion(value === 1);
+      return;
+    }
+    // Online commands are owned by the UI and its stores.
+  }
+
+  /**
+   * Plays at most one menu cue for this frame's device intents. A lobby join plays 'join'
+   * instead of 'confirm' when a seat became human.
+   *
+   * @param {string} screenBefore screen shown before the intents were handled
+   * @param {object[]} entries device intents from pollDevices
+   * @param {boolean[]} humansBefore human state of every lobby seat before handling
+   * @returns {void}
+   */
+  function playIntentCues(screenBefore, entries, humansBefore) {
+    if (screenBefore === 'hud' || !Array.isArray(entries) || entries.length === 0) return;
+    let cue = null;
+    for (const entry of entries) {
+      const intent = typeof entry === 'string'
+        ? entry
+        : (entry && typeof entry === 'object' ? entry.intent : null);
+      const mapped = INTENT_CUES[intent];
+      if (mapped) {
+        cue = mapped;
+        break;
+      }
+    }
+    if (cue === null) return;
+    if (cue === 'confirm' && screenBefore === 'lobby') {
+      const turnedHuman = lobby.seats.some((seat, index) =>
+        seat && seat.kind === 'human' && !humansBefore[index]);
+      if (turnedHuman) cue = 'join';
+    }
+    sound.playCue(cue);
+  }
+
+  /**
+   * Music for a finished match: victory for a human winner, menu for a draw or all-bot match,
+   * otherwise defeat.
+   *
+   * @param {object|null} view current MatchView
+   * @returns {'victory'|'defeat'|'menu'} music state
+   */
+  function outcomeMusic(view) {
+    const winnerId = view && view.matchWinnerId !== undefined ? view.matchWinnerId : null;
+    const winnerTeam = view && view.matchWinnerTeam !== undefined ? view.matchWinnerTeam : null;
+    if (winnerId === null && winnerTeam === null) return 'menu';
+    let humans = [];
+    let statePlayers = null;
+    try {
+      const state = match ? match.getState() : null;
+      if (state && Array.isArray(state.players)) statePlayers = state.players;
+    } catch {
+      statePlayers = null;
+    }
+    if (statePlayers && statePlayers.length > 0) {
+      humans = statePlayers.filter((player) =>
+        player && player.active !== false && player.kind === 'human');
+    } else if (activeConfig && Array.isArray(activeConfig.slots)) {
+      for (let seat = 0; seat < MAX_PLAYERS && seat < activeConfig.slots.length; seat += 1) {
+        const slot = activeConfig.slots[seat];
+        if (slot && slot.kind === 'human') humans.push({ id: seat, team: slot.team });
+      }
+    }
+    if (humans.length === 0) return 'menu';
+    if (winnerTeam !== null) {
+      return humans.some((player) => player.team === winnerTeam) ? 'victory' : 'defeat';
+    }
+    if (winnerId !== null) {
+      return humans.some((player) => player.id === winnerId) ? 'victory' : 'defeat';
+    }
+    return 'menu';
+  }
+
+  /**
+   * Computes the MusicState that fits the current match and screen state.
+   *
+   * @returns {string} a MusicState
+   */
+  function desiredMusic() {
+    if (!match) return 'menu';
+    let view = null;
+    try {
+      view = match.getView();
+    } catch {
+      view = null;
+    }
+    if (!view) return 'menu';
+    const phase = view.phase;
+    let result = null;
+    try {
+      result = match.getResult();
+    } catch {
+      result = null;
+    }
+    if (matchEnded || phase === 'matchEnd' || result) return outcomeMusic(view);
+    const mode = view.mode ?? (activeConfig ? activeConfig.mode : null);
+    const objectiveKind = view.objective && typeof view.objective === 'object'
+      ? view.objective.kind
+      : null;
+    if (mode === 'campaign' && objectiveKind === 'boss') return 'boss';
+    if (phase === 'suddenDeath') return 'suddenDeath';
+    if (phase === 'intro' || phase === 'countdown' || phase === 'playing' || phase === 'roundEnd') {
+      return 'battle';
+    }
+    return 'menu';
+  }
+
+  /** Forwards the desired music state; createSound calls setMusic only when it changes. */
+  function syncMusic() {
+    sound.setMusic(desiredMusic());
   }
 
   /**
@@ -399,16 +536,24 @@ export function createBattle(options = {}) {
    */
   function advance(dtMs) {
     if (disposed) return null;
+    sound.update();
     input.pollMenu();
     const deviceIntents = input.pollDevices();
+    const screenBefore = ui.getScreen();
+    const humansBefore = lobby.seats.map((seat) => Boolean(seat && seat.kind === 'human'));
     if (Array.isArray(deviceIntents) && deviceIntents.length > 0) ui.handleIntents(deviceIntents);
+    playIntentCues(screenBefore, deviceIntents, humansBefore);
 
     const screen = ui.getScreen();
     syncControlsHint(screen);
     const devices = input.listDevices();
     if (!sameDevices(devices, sentDevices)) refreshLobbyModel(currentSeed, devices);
 
-    if (!match) return null;
+    if (!match) {
+      syncMusic();
+      return null;
+    }
+    frameTracker.add(dtMs);
     if (matchEnded || screen !== 'hud') {
       if (lastFrame) {
         renderer.render({ ...lastFrame, events: [] });
@@ -416,18 +561,22 @@ export function createBattle(options = {}) {
           updateOverlay(overlay, {
             tick: lastFrame.curr.tick,
             medianStepMs: timer ? timer.medianMs() : 0,
+            worstFrameMs: frameTracker.worstMs(),
             drawCalls: renderer.getStats().drawCalls,
           });
         }
       }
+      syncMusic();
       return lastFrame;
     }
 
     const frame = session.advance(dtMs);
     lastFrame = frame;
+    sound.handleEvents(frame.events, frame.curr);
 
     const arena = match.getArena();
     if (arena !== loadedArena) {
+      sound.setArena(arena.id);
       renderer.loadArena(arena);
       loadedArena = arena;
     }
@@ -440,6 +589,7 @@ export function createBattle(options = {}) {
       updateOverlay(overlay, {
         tick: frame.curr.tick,
         medianStepMs: timer ? timer.medianMs() : 0,
+        worstFrameMs: frameTracker.worstMs(),
         drawCalls: renderer.getStats().drawCalls,
       });
     }
@@ -448,9 +598,11 @@ export function createBattle(options = {}) {
       const result = match.getResult();
       if (result) {
         matchEnded = true;
+        if (recorder) recorder.finish(match);
         ui.showScreen('results', { result: match.getResult(), view: match.getView() });
       }
     }
+    syncMusic();
     return frame;
   }
 
@@ -463,11 +615,13 @@ export function createBattle(options = {}) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (recorder && match) recorder.finish(match);
       disposeCurrentMatch();
       activeConfig = null;
       lastFrame = null;
       loadedArena = null;
       matchEnded = false;
+      sound.dispose();
       if (typeof ui.dispose === 'function') ui.dispose();
       if (typeof input.dispose === 'function') input.dispose();
       if (typeof renderer.dispose === 'function') renderer.dispose();
@@ -477,6 +631,7 @@ export function createBattle(options = {}) {
     getLobby: () => lobby,
     getConfig: () => activeConfig,
     getSeed: () => currentSeed,
+    getReplay: () => (recorder ? recorder.get(match) : null),
   };
 }
 
