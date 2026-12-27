@@ -162,6 +162,162 @@ export function createCheckerGeometry(width, depth, cell = CHECKER_CELL) {
 const boxContains = (box, x, z) => x >= box.min.x - EPS && x <= box.max.x + EPS
   && z >= box.min.z - EPS && z <= box.max.z + EPS;
 
+const boxesOverlapXZ = (a, b) => a.min.x < b.max.x - EPS && a.max.x > b.min.x + EPS
+  && a.min.z < b.max.z - EPS && a.max.z > b.min.z + EPS;
+
+/**
+ * A box that uses two material groups instead of BoxGeometry's six: group 0
+ * covers the sides, bottom and ends, and group 1 is the top face. Indices are
+ * reordered so the two groups are contiguous.
+ * @param {number} width
+ * @param {number} height
+ * @param {number} depth
+ * @returns {THREE.BufferGeometry}
+ */
+function createTopSplitBoxGeometry(width, height, depth) {
+  const geometry = new THREE.BoxGeometry(width, height, depth);
+  const source = geometry.index.array;
+  const reordered = new source.constructor(source.length);
+  const faceSize = 6;
+  let cursor = 0;
+  for (let face = 0; face < 6; face++) {
+    if (face === 2) continue; // +y is the top face
+    reordered.set(source.subarray(face * faceSize, (face + 1) * faceSize), cursor);
+    cursor += faceSize;
+  }
+  reordered.set(source.subarray(2 * faceSize, 3 * faceSize), cursor);
+  geometry.index.array.set(reordered);
+  geometry.clearGroups();
+  geometry.addGroup(0, 5 * faceSize, 0);
+  geometry.addGroup(5 * faceSize, faceSize, 1);
+  return geometry;
+}
+
+/**
+ * Merges translated axis-aligned boxes into one indexed geometry.
+ * @param {{width:number, height:number, depth:number, x:number, y:number, z:number}[]} boxes
+ * @returns {THREE.BufferGeometry}
+ */
+function mergeBoxGeometries(boxes) {
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  let vertexOffset = 0;
+  for (const spec of boxes) {
+    const part = new THREE.BoxGeometry(spec.width, spec.height, spec.depth);
+    part.translate(spec.x, spec.y, spec.z);
+    const pos = part.attributes.position;
+    const nor = part.attributes.normal;
+    const uv = part.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      normals.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+      if (uv) uvs.push(uv.getX(i), uv.getY(i));
+    }
+    const index = part.index;
+    for (let i = 0; i < index.count; i++) indices.push(index.getX(i) + vertexOffset);
+    vertexOffset += pos.count;
+    part.dispose();
+  }
+  const IndexArray = vertexOffset > 65535 ? Uint32Array : Uint16Array;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  if (uvs.length) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(new THREE.BufferAttribute(new IndexArray(indices), 1));
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/**
+ * True when a permanent solid rests on another solid or ramp in the arena.
+ * @param {object} arena
+ * @param {object} solid
+ * @returns {boolean}
+ */
+function standsOnOtherGround(arena, solid) {
+  const contact = 1e-4;
+  for (const other of arena.solids ?? []) {
+    if (other === solid) continue;
+    if (Math.abs(other.max.y - solid.min.y) > contact) continue;
+    if (boxesOverlapXZ(other, solid)) return true;
+  }
+  for (const ramp of arena.ramps ?? []) {
+    if (!boxesOverlapXZ(ramp, solid)) continue;
+    if (solid.min.y < ramp.min.y - contact || solid.min.y > ramp.max.y + contact) continue;
+    if (Math.abs(rampHeightAt(ramp, (solid.min.x + solid.max.x) / 2, (solid.min.z + solid.max.z) / 2)
+      - solid.min.y) <= contact) return true;
+  }
+  return false;
+}
+
+/** Appends one flat-shaded triangle whose winding and normal face outwards. */
+function appendOutwardTriangle(positions, normals, a, b, c, interior) {
+  const abx = b.x - a.x; const aby = b.y - a.y; const abz = b.z - a.z;
+  const acx = c.x - a.x; const acy = c.y - a.y; const acz = c.z - a.z;
+  let nx = aby * acz - abz * acy;
+  let ny = abz * acx - abx * acz;
+  let nz = abx * acy - aby * acx;
+  const length = Math.hypot(nx, ny, nz);
+  if (!(length > EPS)) return;
+  nx /= length; ny /= length; nz /= length;
+  const cx = (a.x + b.x + c.x) / 3; const cy = (a.y + b.y + c.y) / 3; const cz = (a.z + b.z + c.z) / 3;
+  if (nx * (cx - interior.x) + ny * (cy - interior.y) + nz * (cz - interior.z) < 0) {
+    nx = -nx; ny = -ny; nz = -nz;
+    const swap = b; b = c; c = swap;
+  }
+  positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+}
+
+/**
+ * Appends a closed ramp wedge: its top face is the walking surface
+ * (rampHeightAt) and its sides, high end and bottom reach ramp.min.y.
+ * @param {object} ramp
+ * @param {{positions:number[], normals:number[]}} side
+ * @param {{positions:number[], normals:number[]}} top
+ */
+function appendRampWedge(ramp, side, top) {
+  const alongX = ramp.rise[1] === 'x';
+  const y0 = ramp.min.y;
+  const y1 = ramp.max.y;
+  let uLow;
+  let uHigh;
+  if (alongX) {
+    const positive = ramp.rise[0] === '+';
+    uLow = positive ? ramp.min.x : ramp.max.x;
+    uHigh = positive ? ramp.max.x : ramp.min.x;
+  } else {
+    const positive = ramp.rise[0] === '+';
+    uLow = positive ? ramp.min.z : ramp.max.z;
+    uHigh = positive ? ramp.max.z : ramp.min.z;
+  }
+  const v0 = alongX ? ramp.min.z : ramp.min.x;
+  const v1 = alongX ? ramp.max.z : ramp.max.x;
+  const point = (u, v, y) => (alongX ? { x: u, y, z: v } : { x: v, y, z: u });
+  const A0 = point(uLow, v0, y0);
+  const A1 = point(uLow, v1, y0);
+  const B0 = point(uHigh, v0, y1);
+  const B1 = point(uHigh, v1, y1);
+  const C0 = point(uHigh, v0, y0);
+  const C1 = point(uHigh, v1, y0);
+  const interior = point((uLow + uHigh) / 2, (v0 + v1) / 2, y0 + (y1 - y0) * 0.25);
+
+  appendOutwardTriangle(top.positions, top.normals, A0, A1, B1, interior);
+  appendOutwardTriangle(top.positions, top.normals, A0, B1, B0, interior);
+
+  const flat = side.positions;
+  const flatNormals = side.normals;
+  appendOutwardTriangle(flat, flatNormals, B0, B1, C1, interior);
+  appendOutwardTriangle(flat, flatNormals, B0, C1, C0, interior);
+  appendOutwardTriangle(flat, flatNormals, A0, B0, C0, interior);
+  appendOutwardTriangle(flat, flatNormals, A1, B1, C1, interior);
+  appendOutwardTriangle(flat, flatNormals, A0, A1, C1, interior);
+  appendOutwardTriangle(flat, flatNormals, A0, C1, C0, interior);
+}
+
 /** Highest adjacent top at (x, z), including same-level neighbours. */
 function adjacentTopAt(arena, solid, x, z) {
   let best = null;
@@ -317,6 +473,7 @@ export function createArenaMesh(arena, theme, tracker = null) {
 
   const permanent = (arena.solids ?? []).filter((solid) => !solid.destructible);
   root.userData.permanentSolids = permanent.map((solid) => solid.id);
+  const trimBoxes = [];
 
   const slattedGeometries = new Map();
   function slattedGeometryFor(axis) {
@@ -332,26 +489,19 @@ export function createArenaMesh(arena, theme, tracker = null) {
     if (!(length > EPS)) return;
     const alongX = segment.edge[1] === 'x';
     const sign = segment.edge[0] === '+' ? 1 : -1;
-    const geometry = ownGeometry(alongX
-      ? new THREE.BoxGeometry(TRIM_SIZE, TRIM_SIZE, length)
-      : new THREE.BoxGeometry(length, TRIM_SIZE, TRIM_SIZE));
-    const mesh = new THREE.Mesh(geometry, trimMaterial);
     const mid = (segment.start + segment.end) / 2;
     const fixed = alongX
       ? (sign > 0 ? solid.max.x : solid.min.x)
       : (sign > 0 ? solid.max.z : solid.min.z);
     const offset = sign * (TRIM_SIZE / 2);
-    if (alongX) {
-      mesh.position.set(fixed + offset, solid.max.y - TRIM_SIZE / 2, mid);
-    } else {
-      mesh.position.set(mid, solid.max.y - TRIM_SIZE / 2, fixed + offset);
-    }
-    mesh.name = `trim:${solid.id}:${segment.edge}`;
-    mesh.userData = {
-      type: 'trim', layer: 'arena', part: 'trim', id: solid.id, solidId: solid.id, edge: segment.edge,
-      drop: segment.drop, thickness: TRIM_SIZE, length,
-    };
-    root.add(mesh);
+    trimBoxes.push({
+      width: alongX ? TRIM_SIZE : length,
+      height: TRIM_SIZE,
+      depth: alongX ? length : TRIM_SIZE,
+      x: alongX ? fixed + offset : mid,
+      y: solid.max.y - TRIM_SIZE / 2,
+      z: alongX ? mid : fixed + offset,
+    });
     root.userData.trimCount += 1;
     root.userData.trimEdges.push(segment.edge);
   }
@@ -375,6 +525,8 @@ export function createArenaMesh(arena, theme, tracker = null) {
         (solid.min.z + solid.max.z) / 2);
       mesh.scale.set(w, h, d);
       mesh.name = `bridge:${solid.id}`;
+      mesh.castShadow = standsOnOtherGround(arena, solid);
+      mesh.receiveShadow = true;
       mesh.userData = {
         type: 'bridge', layer: 'arena', part: 'bridge', id: solid.id, solidId: solid.id, kind: 'bridge',
         destructible: false, slatted: true, slatAxis: splitAlongX ? 'x' : 'z',
@@ -383,13 +535,15 @@ export function createArenaMesh(arena, theme, tracker = null) {
       };
       root.add(mesh);
     } else {
-      const geometry = ownGeometry(new THREE.BoxGeometry(w, h, d));
+      const geometry = ownGeometry(createTopSplitBoxGeometry(w, h, d));
       const topMat = topMaterialFor(top);
       const sideMat = sideMaterialFor(top);
-      const mesh = new THREE.Mesh(geometry, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+      const mesh = new THREE.Mesh(geometry, [sideMat, topMat]);
       mesh.position.set((solid.min.x + solid.max.x) / 2, (solid.min.y + solid.max.y) / 2,
         (solid.min.z + solid.max.z) / 2);
       mesh.name = `solid:${solid.id}`;
+      mesh.castShadow = standsOnOtherGround(arena, solid);
+      mesh.receiveShadow = solid.kind === 'floor';
       mesh.userData = {
         type: 'solid', layer: 'arena', part: 'solid', id: solid.id, solidId: solid.id, kind: solid.kind,
         destructible: false, topColor: top, sideColor, sideDarken: SIDE_DARKEN,
@@ -403,6 +557,8 @@ export function createArenaMesh(arena, theme, tracker = null) {
         checker.position.set((solid.min.x + solid.max.x) / 2, solid.max.y + 0.004,
           (solid.min.z + solid.max.z) / 2);
         checker.name = `checker:${solid.id}`;
+        checker.castShadow = false;
+        checker.receiveShadow = true;
         checker.userData = {
           type: 'checker', layer: 'arena', part: 'checker', id: solid.id, solidId: solid.id,
           colors: [theme.floorA, theme.floorB], cell: CHECKER_CELL,
@@ -413,33 +569,60 @@ export function createArenaMesh(arena, theme, tracker = null) {
     for (const segment of segments) addTrim(solid, segment);
   }
 
+  if (trimBoxes.length) {
+    const geometry = ownGeometry(mergeBoxGeometries(trimBoxes));
+    const mesh = new THREE.Mesh(geometry, trimMaterial);
+    mesh.name = 'trim';
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.userData = {
+      type: 'trim', layer: 'arena', part: 'trim', thickness: TRIM_SIZE,
+      count: root.userData.trimCount, edges: [...root.userData.trimEdges],
+    };
+    root.add(mesh);
+  }
+
+  const rampSide = { positions: [], normals: [] };
+  const rampTop = { positions: [], normals: [] };
+  const rampIds = [];
   for (const ramp of arena.ramps ?? []) {
     const dx = ramp.max.x - ramp.min.x;
-    const dy = ramp.max.y - ramp.min.y;
     const dz = ramp.max.z - ramp.min.z;
     const alongX = ramp.rise[1] === 'x';
     const run = alongX ? dx : dz;
     const cross = alongX ? dz : dx;
     if (!(run > 0 && cross > 0)) continue;
-    const slopeY = ramp.rise[0] === '+' ? dy : -dy;
-    const length = Math.hypot(run, slopeY);
-    const thickness = 0.16;
-    const geometry = ownGeometry(new THREE.BoxGeometry(length, thickness, cross));
+    appendRampWedge(ramp, rampSide, rampTop);
+    rampIds.push(ramp.id);
+    root.userData.ramps.push(ramp.id);
+  }
+  if (rampIds.length) {
+    const sideVertexCount = rampSide.positions.length / 3;
+    const topVertexCount = rampTop.positions.length / 3;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(
+      [...rampSide.positions, ...rampTop.positions], 3,
+    ));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(
+      [...rampSide.normals, ...rampTop.normals], 3,
+    ));
+    geometry.addGroup(0, sideVertexCount, 0);
+    geometry.addGroup(sideVertexCount, topVertexCount, 1);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    ownGeometry(geometry);
     const topMat = topMaterialFor(theme.floorB);
     const sideMat = sideMaterialFor(theme.floorB);
-    const mesh = new THREE.Mesh(geometry, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
-    mesh.position.set((ramp.min.x + ramp.max.x) / 2, (ramp.min.y + ramp.max.y) / 2,
-      (ramp.min.z + ramp.max.z) / 2);
-    if (alongX) mesh.rotation.z = Math.atan2(slopeY, dx);
-    else mesh.rotation.x = -Math.atan2(slopeY, dz);
-    mesh.name = `ramp:${ramp.id}`;
+    const mesh = new THREE.Mesh(geometry, [sideMat, topMat]);
+    mesh.name = 'ramps';
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
     mesh.userData = {
-      type: 'ramp', layer: 'arena', part: 'ramp', id: ramp.id, rampId: ramp.id,
+      type: 'ramp', layer: 'arena', part: 'ramp', rampIds: [...rampIds],
       topColor: theme.floorB,
       sideColor: shadeHex(theme.floorB, 1 - SIDE_DARKEN), sideDarken: SIDE_DARKEN,
     };
     root.add(mesh);
-    root.userData.ramps.push(ramp.id);
   }
 
   // Thick floating slab skirt under the lowest floor footprint.
@@ -459,10 +642,12 @@ export function createArenaMesh(arena, theme, tracker = null) {
   }
   const skirtDepth = Math.min(SKIRT_MAX_DEPTH, Math.max(SKIRT_MIN_DEPTH, SKIRT_DEPTH));
   if (maxX > minX && maxZ > minZ) {
-    const geometry = ownGeometry(new THREE.BoxGeometry(maxX - minX, skirtDepth, maxZ - minZ));
-    const mesh = new THREE.Mesh(geometry, [fasciaSide, fasciaSide, fasciaTop, fasciaSide, fasciaSide, fasciaSide]);
+    const geometry = ownGeometry(createTopSplitBoxGeometry(maxX - minX, skirtDepth, maxZ - minZ));
+    const mesh = new THREE.Mesh(geometry, [fasciaSide, fasciaTop]);
     mesh.position.set((minX + maxX) / 2, baseY - skirtDepth / 2, (minZ + maxZ) / 2);
     mesh.name = 'skirt';
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
     mesh.userData = {
       type: 'skirt', layer: 'arena', part: 'skirt', depth: skirtDepth, fascia: fasciaColor,
       sideColor: shadeHex(fasciaColor, 1 - SIDE_DARKEN), sideDarken: SIDE_DARKEN,

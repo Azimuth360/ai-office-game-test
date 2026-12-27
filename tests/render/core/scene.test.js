@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
+import { getArena } from '../../../src/arenas/index.js';
 import { createScene, FOG_BEYOND_FOCUS, SHADOW_MAP_SIZE } from '../../../src/render/scene.js';
 import { THEMES } from '../../../src/art/themes.js';
 import { createRenderer } from '../../../src/render/index.js';
@@ -50,4 +51,52 @@ test('render updates fog from the live camera distance each frame', () => {
   // Only rig.apply moves the camera, and the camera never enters the scene graph.
   assert.equal(renderer.scene.children.includes(renderer.camera), false);
   renderer.dispose();
+});
+
+test('the shadow camera contains the 26 m / 12 m region for middle and corner foci', () => {
+  const arena = getArena('mossgear');
+  const bundle = createScene({ theme: THEMES.mossgear });
+  const key = bundle.keyLight;
+  const foci = [
+    { x: 0, y: 0, z: 0 },
+    { x: arena.boundsMin.x, y: 0, z: arena.boundsMin.z },
+    { x: arena.boundsMax.x, y: 0, z: arena.boundsMax.z },
+    { x: arena.boundsMin.x, y: 0, z: arena.boundsMax.z },
+    { x: arena.boundsMax.x, y: 0, z: arena.boundsMin.z },
+  ];
+  const shadowCamera = key.shadow.camera;
+
+  for (const focus of foci) {
+    bundle.update({ focus, distance: 40 });
+    const offset = key.position.clone().sub(new THREE.Vector3(focus.x, focus.y, focus.z));
+    assert.ok(offset.length() > 22, 'key light moved further out along its direction');
+    assert.ok(
+      Math.abs(offset.x / 12 - offset.y / 16) < 1e-9
+      && Math.abs(offset.y / 16 - offset.z / 9) < 1e-9,
+      'key light keeps its direction',
+    );
+    key.updateMatrixWorld(true);
+    key.target.updateMatrixWorld(true);
+    shadowCamera.position.copy(key.position);
+    shadowCamera.lookAt(key.target.position);
+    shadowCamera.updateMatrixWorld(true);
+    shadowCamera.updateProjectionMatrix();
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(
+        shadowCamera.projectionMatrix, shadowCamera.matrixWorldInverse,
+      ),
+    );
+    for (const dx of [-26, 0, 26]) {
+      for (const dz of [-26, 0, 26]) {
+        for (const height of [0, 12]) {
+          const point = new THREE.Vector3(focus.x + dx, height, focus.z + dz);
+          assert.ok(
+            frustum.containsPoint(point),
+            `shadow camera misses ${point.toArray().join(',')} for focus ${focus.x},${focus.z}`,
+          );
+        }
+      }
+    }
+  }
+  bundle.dispose();
 });

@@ -98,6 +98,7 @@ export function createActorsView(ctx) {
     bodyGroup.name = `actorFacingGroup:${id}`;
     const body = new THREE.Mesh(bodyGeometry, fallbackBodyMaterial);
     body.position.y = PLAYER.height / 2;
+    body.castShadow = true;
     body.userData = {
       type: 'player', id, playerId: id, seat: id + 1, kind: 'actorBody', part: 'body',
     };

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { createArenaMesh, TRIM_SIZE, SIDE_DARKEN } from '../../../src/render/arena-mesh.js';
+import {
+  createArenaMesh, findDropSegments, TRIM_SIZE, SIDE_DARKEN,
+} from '../../../src/render/arena-mesh.js';
 import { THEMES, shadeHex } from '../../../src/art/themes.js';
 import { createRenderer } from '../../../src/render/index.js';
 import { box, makeArena, makeConfig, makeRichState } from '../helpers/fixtures.js';
@@ -56,19 +58,22 @@ test('every arena mesh has finite positions and non-empty bounds', () => {
 test('trim lips exist on every raised edge with a drop of at least 1.2 m', () => {
   const arena = simpleTrimArena();
   const root = createArenaMesh(arena, THEMES.mossgear);
-  const platformTrims = root.children.filter(
-    (child) => child.isMesh && child.userData.part === 'trim' && child.userData.solidId === 2,
-  );
-  const edges = new Set(platformTrims.map((trim) => trim.userData.edge));
-  assert.deepEqual([...edges].sort(), ['+x', '+z', '-x', '-z']);
-  for (const trim of platformTrims) {
-    assert.ok(Math.abs(trim.userData.thickness - 0.22) < 1e-9);
-    assert.ok(Math.abs(trim.userData.thickness - TRIM_SIZE) < 1e-9);
-    assert.ok(trim.userData.drop >= 1.2 - 1e-6);
-    const boxBounds = new THREE.Box3().setFromObject(trim);
-    const size = boxBounds.getSize(new THREE.Vector3());
-    assert.ok(size.y > 0 && Math.abs(size.y - 0.22) < 1e-6, 'trim lip is 0.22 m tall');
-  }
+  const platform = arena.solids.find((solid) => solid.id === 2);
+  const platformSegments = findDropSegments(arena, platform);
+  const platformEdges = new Set(platformSegments.map((segment) => segment.edge));
+  assert.deepEqual([...platformEdges].sort(), ['+x', '+z', '-x', '-z']);
+  for (const segment of platformSegments) assert.ok(segment.drop >= 1.2 - 1e-6);
+
+  const permanent = arena.solids.filter((solid) => !solid.destructible);
+  const allSegments = permanent.flatMap((solid) => findDropSegments(arena, solid));
+  assert.equal(root.userData.trimCount, allSegments.length);
+  assert.deepEqual(root.userData.trimEdges, allSegments.map((segment) => segment.edge));
+  const trims = root.children.filter((child) => child.isMesh && child.userData.part === 'trim');
+  assert.equal(trims.length, 1, 'all trim lips merge into one draw call');
+  assert.equal(trims[0].castShadow, false);
+  assert.ok(Math.abs(trims[0].userData.thickness - 0.22) < 1e-9);
+  assert.ok(Math.abs(trims[0].userData.thickness - TRIM_SIZE) < 1e-9);
+  assert.equal(trims[0].userData.count, allSegments.length);
   // A 1 m wall is below the 1.2 m drop threshold and gets no trim.
   const lowArena = makeArena({
     ramps: [],
@@ -78,6 +83,7 @@ test('trim lips exist on every raised edge with a drop of at least 1.2 m', () =>
     ],
   });
   const lowRoot = createArenaMesh(lowArena, THEMES.mossgear);
+  assert.equal(lowRoot.userData.trimCount, 0);
   assert.equal(lowRoot.children.filter((child) => child.userData.part === 'trim').length, 0);
 });
 
@@ -90,8 +96,11 @@ test('side faces are 22% darker and floors carry a two-colour checker', () => {
   );
   assert.ok(platform);
   assert.ok(Array.isArray(platform.material));
-  const top = platform.material[2];
+  assert.equal(platform.material.length, 2);
+  assert.equal(platform.geometry.groups.length, 2, 'a box uses one top group and one side group');
+  const top = platform.material[1];
   const sideMaterial = platform.material[0];
+  assert.equal(top.color.getHexString().toUpperCase(), theme.floorA.slice(1));
   assert.equal(
     sideMaterial.color.getHexString().toUpperCase(),
     shadeHex(theme.floorA, 1 - SIDE_DARKEN).slice(1),

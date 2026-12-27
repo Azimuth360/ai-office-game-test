@@ -57,19 +57,6 @@ const VIEW_FACTORIES = Object.freeze([
   ['boss', createBossView],
 ]);
 
-/** Minimal fallback when no browser WebGL context and no glFactory exist. */
-function createFallbackGl() {
-  return {
-    info: { render: { calls: 0 } },
-    shadowMap: { enabled: false, type: THREE.PCFSoftShadowMap },
-    outputColorSpace: THREE.SRGBColorSpace,
-    setPixelRatio() {},
-    setSize() {},
-    render() { this.info.render.calls = 1; },
-    dispose() {},
-  };
-}
-
 /**
  * Creates the renderer. All rendering state is headless-safe: tests inject a
  * fake WebGL renderer through glFactory and run with no DOM.
@@ -91,8 +78,8 @@ export function createRenderer({ canvas = null, reducedMotion = false, glFactory
   } else {
     try {
       gl = new THREE.WebGLRenderer(glOptions);
-    } catch (_error) {
-      gl = createFallbackGl();
+    } catch (error) {
+      throw new Error('This browser could not start WebGL', { cause: error });
     }
   }
   if (gl) {

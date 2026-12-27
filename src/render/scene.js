@@ -11,8 +11,21 @@ export const FOG_RANGE = 110;
 /** Shadow map resolution, fixed by the rendering budget. */
 export const SHADOW_MAP_SIZE = 1024;
 
+/** Largest horizontal distance from the camera focus the shadow camera must hold. */
+export const SHADOW_REGION_RADIUS = 26;
+/** Tallest point above the arena that must stay inside the shadow camera. */
+export const SHADOW_REGION_HEIGHT = 12;
+/** Distance from the camera focus to the key light along its fixed direction. */
+export const SHADOW_LIGHT_DISTANCE = 64;
+
 /** Direction from the arena focus towards the key light. */
 const KEY_OFFSET = Object.freeze({ x: 12, y: 16, z: 9 });
+const KEY_OFFSET_LENGTH = Math.hypot(KEY_OFFSET.x, KEY_OFFSET.y, KEY_OFFSET.z);
+const KEY_DISTANCE = Object.freeze({
+  x: (KEY_OFFSET.x / KEY_OFFSET_LENGTH) * SHADOW_LIGHT_DISTANCE,
+  y: (KEY_OFFSET.y / KEY_OFFSET_LENGTH) * SHADOW_LIGHT_DISTANCE,
+  z: (KEY_OFFSET.z / KEY_OFFSET_LENGTH) * SHADOW_LIGHT_DISTANCE,
+});
 
 const asColor = (value) => new THREE.Color(value);
 
@@ -29,14 +42,14 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
   keyLight.name = 'key';
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-  keyLight.shadow.camera.left = -24;
-  keyLight.shadow.camera.right = 24;
-  keyLight.shadow.camera.top = 24;
-  keyLight.shadow.camera.bottom = -24;
+  keyLight.shadow.camera.left = -40;
+  keyLight.shadow.camera.right = 40;
+  keyLight.shadow.camera.top = 40;
+  keyLight.shadow.camera.bottom = -40;
   keyLight.shadow.camera.near = 1;
-  keyLight.shadow.camera.far = 90;
+  keyLight.shadow.camera.far = 128;
   keyLight.shadow.bias = -0.0005;
-  keyLight.position.set(KEY_OFFSET.x, KEY_OFFSET.y, KEY_OFFSET.z);
+  keyLight.position.set(KEY_DISTANCE.x, KEY_DISTANCE.y, KEY_DISTANCE.z);
   keyLight.target.position.set(0, 0, 0);
   scene.add(hemisphere, keyLight, keyLight.target);
 
@@ -68,8 +81,9 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
     const fx = Number.isFinite(focus.x) ? focus.x : 0;
     const fy = Number.isFinite(focus.y) ? focus.y : 0;
     const fz = Number.isFinite(focus.z) ? focus.z : 0;
-    keyLight.position.set(fx + KEY_OFFSET.x, fy + KEY_OFFSET.y, fz + KEY_OFFSET.z);
+    keyLight.position.set(fx + KEY_DISTANCE.x, fy + KEY_DISTANCE.y, fz + KEY_DISTANCE.z);
     keyLight.target.position.set(fx, fy, fz);
+    keyLight.updateMatrixWorld(true);
     keyLight.target.updateMatrixWorld();
     if (keyLight.shadow?.camera) keyLight.shadow.camera.updateProjectionMatrix();
     const distance = Number.isFinite(pose.distance) ? Math.max(0, pose.distance) : 0;

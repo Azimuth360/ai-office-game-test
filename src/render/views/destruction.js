@@ -137,6 +137,8 @@ export function createDestructionView(ctx) {
       const mesh = new THREE.Mesh(unitBox, crateMaterial);
       mesh.name = `crate:${crate.id}`;
       mesh.position.set(crate.pos.x, crate.pos.y + 0.5, crate.pos.z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mesh.userData = {
         type: 'crate', layer: 'destruction', part: 'crate', id: crate.id, crateId: crate.id, alive: true,
       };
@@ -164,6 +166,7 @@ export function createDestructionView(ctx) {
       const scaleY = kind === 'crystal' ? height / (2 * spec.radius) : 1;
       mesh.scale.set(1, scaleY, 1);
       mesh.position.set(prop.pos.x, prop.pos.y + height / 2, prop.pos.z);
+      mesh.castShadow = true;
       mesh.userData = {
         type: 'prop', layer: 'destruction', part: 'prop', id: prop.id, propId: prop.id,
         kind, status: 'armed', height,
@@ -177,7 +180,8 @@ export function createDestructionView(ctx) {
       const w = def.max.x - def.min.x;
       const h = def.max.y - def.min.y;
       const d = def.max.z - def.min.z;
-      const slatted = def.kind === 'crumble';
+      const slatted = def.kind === 'crumble' || def.kind === 'bridge';
+      const deck = def.kind === 'bridge' || def.kind === 'crumble' || def.kind === 'floor';
       const splitAlongX = w >= d;
       const geometry = slatted ? (splitAlongX ? slatX : slatZ) : unitBox;
       const material = slatted ? slattedMaterial : solidMaterial;
@@ -186,6 +190,8 @@ export function createDestructionView(ctx) {
       mesh.position.set((def.min.x + def.max.x) / 2, (def.min.y + def.max.y) / 2,
         (def.min.z + def.max.z) / 2);
       mesh.scale.set(w, h, d);
+      mesh.castShadow = true;
+      mesh.receiveShadow = deck;
       mesh.userData = {
         type: 'destructibleSolid', layer: 'destruction', part: 'destructibleSolid',
         id: def.id, solidId: def.id, kind: def.kind,
