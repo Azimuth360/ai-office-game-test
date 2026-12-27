@@ -1,22 +1,216 @@
-// Placeholder actor view: a rounded palette-coloured body, a facing marker and
-// a numbered seat ring on the ground. Inactive seats are hidden and knocked-out
-// actors are removed from the scene graph.
+// Actor view: the six FUSE RIOT characters on the shared rig, one seat per
+// player, with a true-radius floor ring, seven-segment seat digit, perk star
+// and stun cogs. All geometry and materials are built once and shared.
 import * as THREE from 'three';
-import { ENUMS, PLAYER } from '../../contracts/constants.js';
-import { CHARACTER_REGISTRY } from '../../contracts/characters.js';
+import { BOMB, PLAYER } from '../../contracts/constants.js';
+import { CHARACTERS } from '../../art/characters/index.js';
+import {
+  applyPose, buildModel, createRig, mergeParts, secondsOf, solvePose, yawOf,
+} from '../../art/characters/rig.js';
+import { createRim } from '../../art/shaders/fresnel.js';
 import { interpolateList } from '../interpolate.js';
 import { listOf, unit, viewResources } from './common.js';
 
-const SEAT_RING_INNER = PLAYER.radius * 1.25;
-const SEAT_RING_OUTER = PLAYER.radius * 1.55;
-const RING_NUMBER_RADIUS = PLAYER.radius * 2.0;
+const RING_INNER = PLAYER.radius; // the true body radius, exactly
+const RING_WIDTH = 0.065;
+const RING_OUTER = RING_INNER + RING_WIDTH;
+const RING_HEIGHT = 0.02;
+const DIGIT_CENTER_Z = RING_OUTER + 0.115;
+const STAR_CENTER_Z = -(RING_OUTER + 0.115);
+const RING_COLOR = '#F4EEDC';
+const STAR_COLOR = '#FFD45E';
+const COG_COLOR = '#C0C6D0';
 
-/** Alternate palette for palette index 1 (and any odd index). */
-function paletteColor(charId, palette) {
-  const base = CHARACTER_REGISTRY[charId]?.color ?? '#1FA6A0';
-  const color = new THREE.Color(base);
-  if ((Number.isInteger(palette) ? palette : 0) % 2 === 1) color.offsetHSL(0.09, -0.05, 0.1);
-  return color;
+const TAU = Math.PI * 2;
+
+/** Non-finite numbers read as zero. */
+const num = (value, fallback = 0) => (Number.isFinite(value) ? value : fallback);
+
+/** Palette index modulo two. */
+function paletteOf(value) {
+  if (!Number.isFinite(value)) return 0;
+  const whole = Math.trunc(value);
+  return ((whole % 2) + 2) % 2;
+}
+
+/**
+ * Perk-ready rule for each character. The star on the ring is shown when this
+ * returns true.
+ * @param {object} player PlayerState-shaped object
+ * @returns {boolean}
+ */
+export function perkReady(player) {
+  if (!player || typeof player !== 'object') return false;
+  const charId = player.charId;
+  const carrying = Number.isInteger(player.carryingId);
+  const pumpTicks = num(player.pumpTicks);
+  switch (charId) {
+    case 'tuggs':
+      return num(player.perkCharges) > 0;
+    case 'dob':
+      return num(player.perkCooldown) === 0;
+    case 'pipla':
+      return carrying && pumpTicks >= BOMB.pumpTicks[2];
+    case 'fenn':
+      return carrying && pumpTicks < BOMB.pumpTicks[1];
+    case 'gildy':
+      return carrying && pumpTicks >= BOMB.pumpTicks[1] && pumpTicks < BOMB.pumpTicks[2];
+    case 'mox':
+      return player.action !== 'stunned';
+    default:
+      return false;
+  }
+}
+
+// Seven-segment layout on the ground. Digit "up" points towards -Z so it reads
+// upright from the camera, and the whole digit sits on the +Z side of the ring.
+const SEGMENTS = Object.freeze({
+  a: Object.freeze({ x: 0, v: 0.075, w: 0.085, d: 0.024 }),
+  g: Object.freeze({ x: 0, v: 0, w: 0.085, d: 0.024 }),
+  d: Object.freeze({ x: 0, v: -0.075, w: 0.085, d: 0.024 }),
+  b: Object.freeze({ x: 0.042, v: 0.038, w: 0.024, d: 0.060 }),
+  c: Object.freeze({ x: 0.042, v: -0.038, w: 0.024, d: 0.060 }),
+  f: Object.freeze({ x: -0.042, v: 0.038, w: 0.024, d: 0.060 }),
+  e: Object.freeze({ x: -0.042, v: -0.038, w: 0.024, d: 0.060 }),
+});
+
+const DIGIT_SEGMENTS = Object.freeze({
+  1: Object.freeze(['b', 'c']),
+  2: Object.freeze(['a', 'b', 'g', 'e', 'd']),
+  3: Object.freeze(['a', 'b', 'g', 'c', 'd']),
+  4: Object.freeze(['f', 'g', 'b', 'c']),
+  5: Object.freeze(['a', 'f', 'g', 'c', 'd']),
+  6: Object.freeze(['a', 'f', 'g', 'e', 'c', 'd']),
+  7: Object.freeze(['a', 'b', 'c']),
+  8: Object.freeze(['a', 'b', 'c', 'd', 'e', 'f', 'g']),
+});
+
+/**
+ * A flat annular band on the XZ plane. The inner vertices are exactly at
+ * RING_INNER; a dashed band leaves gaps for bots.
+ * @param {boolean} dashed
+ * @returns {THREE.BufferGeometry}
+ */
+function ringBandGeometry(dashed) {
+  if (!dashed) {
+    const geometry = new THREE.RingGeometry(RING_INNER, RING_OUTER, 40, 1);
+    geometry.rotateX(-Math.PI / 2);
+    geometry.name = 'seatRingBandSolid';
+    return geometry;
+  }
+  const dashes = 16;
+  const duty = 0.55;
+  const positions = [];
+  const normals = [];
+  const push = (x, z) => {
+    positions.push(x, 0, z);
+    normals.push(0, 1, 0);
+  };
+  for (let i = 0; i < dashes; i++) {
+    const a0 = (i / dashes) * TAU;
+    const a1 = ((i + duty) / dashes) * TAU;
+    const inner0 = [Math.cos(a0) * RING_INNER, Math.sin(a0) * RING_INNER];
+    const outer0 = [Math.cos(a0) * RING_OUTER, Math.sin(a0) * RING_OUTER];
+    const outer1 = [Math.cos(a1) * RING_OUTER, Math.sin(a1) * RING_OUTER];
+    const inner1 = [Math.cos(a1) * RING_INNER, Math.sin(a1) * RING_INNER];
+    push(...inner0); push(...outer0); push(...outer1);
+    push(...inner0); push(...outer1); push(...inner1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.name = 'seatRingBandDashed';
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/**
+ * Flat box for one seven-segment bar at digit-local (x, v) mapped to world XZ.
+ * @param {{ x: number, v: number, w: number, d: number }} segment
+ * @returns {THREE.BufferGeometry}
+ */
+function segmentGeometry(segment) {
+  const geometry = new THREE.BoxGeometry(segment.w, 0.012, segment.d);
+  geometry.translate(segment.x, 0, DIGIT_CENTER_Z - segment.v);
+  geometry.name = 'seatDigitSegment';
+  return geometry;
+}
+
+/**
+ * Merged ring and seven-segment digit for one seat and one seat kind.
+ * @param {number} seat 1 to 8
+ * @param {'human'|'bot'} kind
+ * @returns {THREE.BufferGeometry}
+ */
+function buildSeatRingGeometry(seat, kind) {
+  const parts = [{ geometry: ringBandGeometry(kind !== 'human'), color: RING_COLOR }];
+  for (const key of DIGIT_SEGMENTS[seat]) {
+    parts.push({ geometry: segmentGeometry(SEGMENTS[key]), color: RING_COLOR });
+  }
+  const merged = mergeParts(parts, [0, 0, 0]);
+  merged.name = `seatRing:${seat}:${kind}`;
+  for (const { geometry } of parts) geometry.dispose();
+  return merged;
+}
+
+/**
+ * Small four-pointed star lying flat on the XZ plane.
+ * @param {number} outer
+ * @returns {THREE.BufferGeometry}
+ */
+function starGeometry(outer = 0.085) {
+  const inner = outer * 0.36;
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const tint = new THREE.Color(STAR_COLOR);
+  const rim = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const r = i % 2 === 0 ? outer : inner;
+    rim.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = rim[i];
+    const b = rim[(i + 1) % 8];
+    positions.push(0, 0, 0, a[0], 0, a[1], b[0], 0, b[1]);
+    for (let k = 0; k < 3; k++) {
+      normals.push(0, 1, 0);
+      colors.push(tint.r, tint.g, tint.b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.name = 'perkStar';
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/**
+ * A small gear used for the three stun cogs. The geometry carries its own
+ * vertex colours so it can share a seat's metal material.
+ * @returns {THREE.BufferGeometry}
+ */
+function cogGeometry() {
+  const parts = [];
+  const disc = new THREE.CylinderGeometry(0.075, 0.075, 0.035, 8, 1, false);
+  disc.rotateX(Math.PI / 2);
+  parts.push({ geometry: disc, color: COG_COLOR });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU;
+    const tooth = new THREE.BoxGeometry(0.04, 0.05, 0.03);
+    tooth.translate(0, 0.09, 0);
+    tooth.rotateZ(a);
+    parts.push({ geometry: tooth, color: STAR_COLOR });
+  }
+  const merged = mergeParts(parts, [0, 0, 0]);
+  merged.name = 'stunCog';
+  for (const { geometry } of parts) geometry.dispose();
+  return merged;
 }
 
 /**
@@ -34,108 +228,183 @@ export function createActorsView(ctx) {
 
   const ownedGeometries = [];
   const ownedMaterials = [];
+
+  /** @param {THREE.BufferGeometry} geometry */
   function ownGeometry(geometry) {
     res.addGeometry(geometry);
     ownedGeometries.push(geometry);
     return geometry;
   }
+
+  /** @param {THREE.Material} material */
   function ownMaterial(material) {
     res.addMaterial(material);
     ownedMaterials.push(material);
     return material;
   }
 
-  const bodyGeometry = ownGeometry(new THREE.CapsuleGeometry(
-    PLAYER.radius, Math.max(0.01, PLAYER.height - 2 * PLAYER.radius), 8, 16,
-  ));
-  const facingGeometry = ownGeometry(new THREE.ConeGeometry(0.13, 0.3, 8));
-  facingGeometry.rotateX(Math.PI / 2);
-  const seatRingGeometry = ownGeometry(new THREE.RingGeometry(SEAT_RING_INNER, SEAT_RING_OUTER, 24));
-  seatRingGeometry.rotateX(-Math.PI / 2);
-  const seatTickGeometry = ownGeometry(new THREE.BoxGeometry(0.07, 0.035, 0.07));
+  const rim = createRim();
 
-  const facingMaterial = ownMaterial(new THREE.MeshStandardMaterial({
-    color: '#FFF6D8', roughness: 0.5, metalness: 0.05,
-  }));
-  facingMaterial.name = 'actorFacing';
-  const seatRingMaterial = ownMaterial(new THREE.MeshBasicMaterial({
-    color: '#F4EEDC', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false,
-  }));
-  seatRingMaterial.name = 'actorSeatRing';
-  const seatTickMaterial = ownMaterial(new THREE.MeshStandardMaterial({
-    color: '#141926', roughness: 0.7, metalness: 0.05,
-  }));
-  seatTickMaterial.name = 'actorSeatTicks';
-
-  const bodyMaterials = new Map();
-  for (const charId of ENUMS.CharId) {
+  // Shared models: every character id in the registry, both palettes.
+  const models = new Map();
+  for (const charId of Object.keys(CHARACTERS)) {
     for (const palette of [0, 1]) {
-      const material = ownMaterial(new THREE.MeshStandardMaterial({
-        color: paletteColor(charId, palette), roughness: 0.55, metalness: 0.08,
-      }));
-      material.name = `actor:${charId}:${palette}`;
-      bodyMaterials.set(`${charId}:${palette}`, material);
+      const model = buildModel(CHARACTERS[charId].spec(palette));
+      for (const mesh of model.meshes) ownGeometry(mesh.geometry);
+      models.set(`${charId}:${palette}`, model);
     }
   }
-  const fallbackBodyMaterial = ownMaterial(new THREE.MeshStandardMaterial({
-    color: '#1FA6A0', roughness: 0.55, metalness: 0.08,
-  }));
-  fallbackBodyMaterial.name = 'actor:fallback';
 
-  function materialFor(player) {
-    const key = `${player.charId}:${(Number.isInteger(player.palette) ? player.palette : 0) % 2}`;
-    return bodyMaterials.get(key) ?? fallbackBodyMaterial;
+  // Shared ring/star/cog geometry and the single ring material.
+  const ringGeometries = new Map();
+  for (let seat = 1; seat <= 8; seat++) {
+    for (const kind of ['human', 'bot']) {
+      ringGeometries.set(`${seat}:${kind}`, ownGeometry(buildSeatRingGeometry(seat, kind)));
+    }
   }
+  const starGeo = ownGeometry(starGeometry());
+  const cogGeo = ownGeometry(cogGeometry());
+
+  const ringMaterial = ownMaterial(new THREE.MeshBasicMaterial({
+    color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.9,
+    side: THREE.DoubleSide, depthWrite: false,
+  }));
+  ringMaterial.name = 'actorSeatRing';
 
   /** @type {Map<number, object>} */
   const visuals = new Map();
   for (let id = 0; id < 8; id++) {
+    const seat = id + 1;
+    const painted = ownMaterial(new THREE.MeshStandardMaterial({
+      color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.08,
+    }));
+    painted.name = `actor:${id}:painted`;
+    rim.apply(painted);
+    const metal = ownMaterial(new THREE.MeshStandardMaterial({
+      color: 0xffffff, vertexColors: true, roughness: 0.33, metalness: 0.82,
+    }));
+    metal.name = `actor:${id}:metal`;
+    rim.apply(metal);
+
     const group = new THREE.Group();
     group.name = `actor:${id}`;
     group.visible = false;
-    group.userData = { type: 'actor', id, playerId: id, seat: id + 1 };
-    const bodyGroup = new THREE.Group();
-    bodyGroup.name = `actorFacingGroup:${id}`;
-    const body = new THREE.Mesh(bodyGeometry, fallbackBodyMaterial);
-    body.position.y = PLAYER.height / 2;
-    body.castShadow = true;
-    body.userData = {
-      type: 'player', id, playerId: id, seat: id + 1, kind: 'actorBody', part: 'body',
-    };
-    const facing = new THREE.Mesh(facingGeometry, facingMaterial);
-    facing.position.set(0, PLAYER.height * 0.58, PLAYER.radius + 0.1);
-    facing.userData = { type: 'actorFacingMarker', id, playerId: id };
-    bodyGroup.add(body, facing);
+    group.userData = { type: 'actor', id, playerId: id, seat };
+
     const ringGroup = new THREE.Group();
     ringGroup.name = `seatRingGroup:${id}`;
-    ringGroup.position.y = 0.02;
-    const ring = new THREE.Mesh(seatRingGeometry, seatRingMaterial);
-    ring.userData = { type: 'seatRing', id, playerId: id, seat: id + 1 };
-    ringGroup.add(ring);
-    const ticks = id + 1;
-    for (let n = 0; n < ticks; n++) {
-      const angle = (n / ticks) * Math.PI * 2;
-      const tick = new THREE.Mesh(seatTickGeometry, seatTickMaterial);
-      tick.position.set(Math.sin(angle) * RING_NUMBER_RADIUS, 0, Math.cos(angle) * RING_NUMBER_RADIUS);
-      tick.userData = { type: 'seatNumberTick', id, playerId: id, seat: id + 1 };
-      ringGroup.add(tick);
+    ringGroup.position.y = RING_HEIGHT;
+
+    const ring = new THREE.Mesh(ringGeometries.get(`${seat}:bot`), ringMaterial);
+    ring.name = `seatRing:${id}`;
+    ring.castShadow = false;
+    ring.userData = { type: 'seatRing', id, playerId: id, seat };
+
+    const star = new THREE.Mesh(starGeo, ringMaterial);
+    star.name = `perkStar:${id}`;
+    star.position.set(0, 0, STAR_CENTER_Z);
+    star.visible = false;
+    star.castShadow = false;
+    star.userData = { type: 'seatRingPerk', id, playerId: id, seat, ready: false };
+
+    ringGroup.add(ring, star);
+    group.add(ringGroup);
+
+    const cogs = [];
+    for (let i = 0; i < 3; i++) {
+      const cog = new THREE.Mesh(cogGeo, metal);
+      cog.name = `stunCog:${id}:${i}`;
+      const a = (i / 3) * TAU;
+      cog.position.set(Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28);
+      cog.visible = false;
+      cog.castShadow = false;
+      cog.userData = { type: 'stunCog', id, playerId: id, seat };
+      cogs.push(cog);
     }
-    group.add(bodyGroup, ringGroup);
-    visuals.set(id, { group, bodyGroup, body, facing, ringGroup, ring, ticks });
+
+    visuals.set(id, {
+      id, seat, group, ringGroup, ring, star, cogs,
+      materials: { painted, metal },
+      rigs: new Map(),
+      rig: null,
+    });
   }
 
   let visibleCount = 0;
 
-  function setShown(visual, shown) {
-    visual.group.visible = shown;
-    visual.bodyGroup.visible = shown;
-    visual.ringGroup.visible = shown;
-    visual.body.visible = shown;
-    visual.facing.visible = shown;
-    visual.ring.visible = shown;
+  /**
+   * Tags this seat's rig meshes for the renderer and shadow rules.
+   * @param {object} visual
+   * @param {object} rig
+   */
+  function decorateRig(visual, rig) {
+    for (const mesh of rig.meshes) {
+      const body = mesh.name === 'mesh_torso' || mesh.name === 'mesh_head';
+      mesh.castShadow = body;
+      mesh.receiveShadow = false;
+      mesh.userData = {
+        type: body ? 'player' : 'playerPart',
+        id: visual.id, playerId: visual.id, seat: visual.seat, part: mesh.name,
+      };
+    }
   }
 
-  function load(_arena, _theme) {
+  /**
+   * Finds or builds the rig for a character palette on this seat. Rigs hold no
+   * geometry or materials of their own, so this never touches the tracker.
+   * @param {object} visual
+   * @param {string} charId
+   * @param {number} palette
+   * @returns {object}
+   */
+  function rigFor(visual, charId, palette) {
+    const key = `${charId}:${palette}`;
+    let rig = visual.rigs.get(key);
+    if (!rig) {
+      rig = createRig(models.get(key), visual.materials);
+      decorateRig(visual, rig);
+      visual.rigs.set(key, rig);
+    }
+    if (visual.rig !== rig) {
+      if (visual.rig?.root.parent) visual.rig.root.parent.remove(visual.rig.root);
+      visual.rig = rig;
+      visual.group.add(rig.root);
+      rig.root.visible = visual.group.visible !== false;
+      for (const cog of visual.cogs) rig.joints.pivot_fx_crown.add(cog);
+    }
+    return rig;
+  }
+
+  /** @param {object} visual @param {boolean} shown */
+  function setShown(visual, shown) {
+    visual.group.visible = shown;
+    visual.ringGroup.visible = shown;
+    if (visual.rig) visual.rig.root.visible = shown;
+    if (!shown) {
+      visual.star.visible = false;
+      for (const cog of visual.cogs) cog.visible = false;
+    }
+  }
+
+  /** @param {object|null} curr @param {number|undefined} carryingId */
+  function bombFor(curr, carryingId) {
+    if (!Number.isFinite(carryingId)) return null;
+    const bombs = listOf(curr?.bombs);
+    for (const bomb of bombs) {
+      if (bomb && bomb.id === carryingId) return bomb;
+    }
+    return null;
+  }
+
+  /**
+   * Reloads the view for an arena. Geometry and materials stay shared; only
+   * the rim's arena tint and the seat visibility reset.
+   * @param {object|null} arena
+   * @param {object} [_theme]
+   */
+  function load(arena, _theme) {
+    if (disposed) return;
+    rim.setArena(arena?.id ?? 'graybox');
     for (const visual of visuals.values()) {
       if (visual.group.parent === root) root.remove(visual.group);
       setShown(visual, false);
@@ -144,12 +413,16 @@ export function createActorsView(ctx) {
     res.setPooled?.('actors', 0);
   }
 
+  /** @param {object} [frame] */
   function update(frame = {}) {
     if (disposed) return;
     const prev = frame.prev ?? null;
     const curr = frame.curr ?? null;
     const alpha = unit(frame.alpha);
     const players = curr ? interpolateList(prev?.players, listOf(curr.players), alpha) : [];
+    const seconds = secondsOf((Number.isFinite(curr?.tick) ? curr.tick : 1) - 1, alpha);
+    rim.setZoom(frame.zoom);
+
     const seen = new Set();
     let count = 0;
 
@@ -167,18 +440,48 @@ export function createActorsView(ctx) {
         setShown(visual, false);
         continue;
       }
+
       if (visual.group.parent !== root) root.add(visual.group);
       setShown(visual, true);
+
+      const charId = CHARACTERS[player.charId] ? player.charId : 'tuggs';
+      const palette = paletteOf(player.palette);
+      const rig = rigFor(visual, charId, palette);
+
       const pos = player.pos ?? { x: 0, y: 0, z: 0 };
-      visual.group.position.set(pos.x, pos.y, pos.z);
-      visual.body.material = materialFor(player);
-      const facing = player.facing ?? { x: 0, z: 1 };
-      const fx = Number.isFinite(facing.x) ? facing.x : 0;
-      const fz = Number.isFinite(facing.z) ? facing.z : 1;
-      visual.bodyGroup.rotation.y = Math.atan2(fx, fz);
+      const x = num(pos.x);
+      const y = num(pos.y);
+      const z = num(pos.z);
+      visual.group.position.set(x, y, z);
+
+      const bomb = bombFor(curr, player.carryingId);
+      const pose = solvePose(player, { seconds, reducedMotion, bomb });
+      applyPose(rig, pose);
+      rig.root.rotation.y = yawOf(player.facing);
+      CHARACTERS[charId].tell(rig, pose, reducedMotion);
+
+      const glowAmount = num(pose.glow?.amount);
+      const glowColor = pose.glow?.color ?? '#000000';
+      visual.materials.painted.emissive.set(glowColor);
+      visual.materials.painted.emissiveIntensity = glowAmount;
+      visual.materials.metal.emissive.set(glowColor);
+      visual.materials.metal.emissiveIntensity = glowAmount;
+
+      const showCogs = pose.crown?.cogs === true;
+      for (const cog of visual.cogs) cog.visible = showCogs;
+
+      const ready = perkReady(player.charId === charId ? player : { ...player, charId });
+      visual.star.visible = ready;
+      visual.star.userData.ready = ready;
+
+      const kind = player.kind === 'human' ? 'human' : 'bot';
+      const ringGeometry = ringGeometries.get(`${visual.seat}:${kind}`);
+      if (visual.ring.geometry !== ringGeometry) visual.ring.geometry = ringGeometry;
+      visual.ring.userData.kind = kind;
+
       if (shadows?.project) {
-        shadows.project(`player:${player.id}`, pos, PLAYER.radius * 1.35, {
-          source: 'player', fromY: pos.y,
+        shadows.project(`player:${player.id}`, { x, y, z }, PLAYER.radius * 1.35, {
+          source: 'player', fromY: y,
         });
       }
       count += 1;
@@ -187,13 +490,14 @@ export function createActorsView(ctx) {
     for (const [id, visual] of visuals) {
       if (!seen.has(id)) {
         if (visual.group.parent === root) root.remove(visual.group);
-        visual.group.visible = false;
+        setShown(visual, false);
       }
     }
     visibleCount = count;
     res.setPooled?.('actors', reducedMotion ? count : visibleCount);
   }
 
+  /** @param {boolean} on */
   function setReducedMotion(on) {
     reducedMotion = on === true;
   }
@@ -204,6 +508,9 @@ export function createActorsView(ctx) {
     for (const visual of visuals.values()) {
       if (visual.group.parent === root) root.remove(visual.group);
       visual.group.clear();
+      visual.ringGroup.clear();
+      visual.rigs.clear();
+      visual.rig = null;
     }
     visuals.clear();
     if (root.parent) root.parent.remove(root);
@@ -212,7 +519,8 @@ export function createActorsView(ctx) {
     for (const material of ownedMaterials) res.releaseMaterial(material);
     ownedGeometries.length = 0;
     ownedMaterials.length = 0;
-    bodyMaterials.clear();
+    ringGeometries.clear();
+    models.clear();
     res.setPooled?.('actors', 0);
   }
 
