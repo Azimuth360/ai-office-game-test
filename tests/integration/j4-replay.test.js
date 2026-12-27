@@ -93,9 +93,9 @@ function captureUiEvents(app) {
   return events;
 }
 
-test('replays of 1,200 scripted ticks on each of the four arenas round-trip through JSON and playReplay', () => {
+test('replays of 1,200 scripted ticks on every finished arena round-trip through JSON and playReplay', () => {
   const arenas = listArenas();
-  assert.deepEqual(arenas, ['mossgear', 'tidelock', 'cinderkettle', 'nullspire']);
+  for (const id of ['mossgear', 'tidelock', 'cinderkettle', 'nullspire']) assert.ok(arenas.includes(id), id);
   for (let index = 0; index < arenas.length; index += 1) {
     const arenaId = arenas[index];
     const seed = (SEED + index * 0x9e3779b1) >>> 0;

@@ -1,4 +1,4 @@
-// Long real-match soak for J4: four arenas, replays, destruction and post-match reachability.
+// Long real-match soak for J4: every finished arena, replays, destruction and post-match reachability.
 // Verify runs only *.test.js, so run this by hand:
 //   node --import ./tools/three-loader.mjs --test tests/integration/j4-matches.soak.js
 import test from 'node:test';
@@ -18,7 +18,7 @@ import { createRecorder, playReplay } from '../../src/app/replay.js';
 import { buildWalkMap, spawnProblems } from '../arenas/helpers/reach.js';
 
 const MAX_TICKS = 72000;
-const ARENAS = ['mossgear', 'tidelock', 'cinderkettle', 'nullspire'];
+const ARENAS = listArenas(); // a new arena joins the soak by itself
 const MATCH_SEEDS = [0x51a7c0de, 0x0badf00d, 0x12345678, 0xc0ffee42];
 const MATCH_DEPS = { createSim, createBot, getArena };
 
@@ -117,8 +117,8 @@ function runMatch(config, label) {
   return { ticks, solidsGone, propsSetOff, propEvents, koCauses, longestUpdateMs };
 }
 
-test('J4 soak: 16 all-bot matches on four arenas with replays and reachability', () => {
-  assert.deepEqual(listArenas(), ARENAS);
+test('J4 soak: four all-bot matches on every arena with replays and reachability', () => {
+  assert.ok(ARENAS.length >= 4);
   const reports = [];
   for (let arenaIndex = 0; arenaIndex < ARENAS.length; arenaIndex += 1) {
     const arenaId = ARENAS[arenaIndex];
@@ -139,10 +139,7 @@ test('J4 soak: 16 all-bot matches on four arenas with replays and reachability',
       );
     }
   }
-  assert.equal(reports.length, 16);
-  assert.equal(reports.filter((row) => row.arena === 'mossgear').length, 4);
-  assert.equal(reports.filter((row) => row.arena === 'tidelock').length, 4);
-  assert.equal(reports.filter((row) => row.arena === 'cinderkettle').length, 4);
-  assert.equal(reports.filter((row) => row.arena === 'nullspire').length, 4);
-  assert.equal(reports.filter((row) => row.startTier === 3).length, 8);
+  assert.equal(reports.length, ARENAS.length * MATCH_SEEDS.length);
+  for (const id of ARENAS) assert.equal(reports.filter((row) => row.arena === id).length, MATCH_SEEDS.length);
+  assert.equal(reports.filter((row) => row.startTier === 3).length, reports.length / 2);
 });

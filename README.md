@@ -85,7 +85,7 @@ node --import ./tools/three-loader.mjs --test 'tests/**/*.test.js'
 Run the long match soaks by hand with
 `node --import ./tools/three-loader.mjs --test tests/integration/j3-matches.soak.js` and
 `node --import ./tools/three-loader.mjs --test tests/integration/j4-matches.soak.js`.
-The J4 soak runs 16 all-bot matches over the four arenas with replays and post-match
+The J4 soak runs four all-bot matches on every finished arena with replays and post-match
 reachability checks; it takes a few minutes.
 
 The tests never write into the repository. Node resolves the bare specifier `three` through
