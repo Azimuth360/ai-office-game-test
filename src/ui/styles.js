@@ -2,6 +2,7 @@
 // Sizes use clamp() against the viewport and never depend on the camera.
 
 import { campaignStyleText } from './campaign/styles.js';
+import { onlineStyleText } from './online/styles.js';
 /**
  * Rounded-pill console colour tokens. Every text token is paired with a dark
  * background in TEXT_BACKGROUND_PAIRS; the tests compute the WCAG contrast.
@@ -1203,7 +1204,7 @@ export function styleText() {
     grid-template-columns: 1fr;
   }
   }
-${campaignStyleText()}`;
+${campaignStyleText()}${onlineStyleText()}`;
 }
 
 /**
