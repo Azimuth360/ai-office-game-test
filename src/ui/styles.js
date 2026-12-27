@@ -602,6 +602,7 @@ export function styleText() {
 .ui-award-line,
 .ui-results__empty {
   display: block;
+  flex: 0 0 34px;
   height: 34px;
   max-height: 34px;
   border-radius: 999px;

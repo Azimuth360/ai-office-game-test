@@ -51,6 +51,8 @@ export function campaignStyleText() {
   max-height: calc(100vh - 8rem);
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fr-border) transparent;
 }
 
 .ui-campaign__path-header {
@@ -88,7 +90,9 @@ export function campaignStyleText() {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scroll-padding-block: 0.4rem;
+  scroll-padding-block: 0.4rem 4.25rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fr-border) transparent;
   padding: 0.1rem 0.15rem;
   pointer-events: none;
 }
@@ -216,6 +220,8 @@ export function campaignStyleText() {
   max-height: 30vh;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fr-border) transparent;
 }
 
 .ui-campaign__unlock {
