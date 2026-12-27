@@ -191,7 +191,7 @@ function playPeopleScenario(count, { botFill = true } = {}) {
   startMatch(app);
   const config = app.battle.getConfig();
   assert.deepEqual(validate('MatchConfig', config), []);
-  assert.equal(config.rules.chaos, 0, 'mutators stay off');
+  assert.equal(config.rules.chaos, 2, 'lobby chaos default passes through');
   assert.equal(config.rules.suddenDeath, true, 'lobby suddenDeath passes through');
   for (let i = 0; i < MAX_PLAYERS; i += 1) {
     assert.equal(config.slots[i].kind, i < count ? 'human' : (botFill ? 'bot' : 'off'), `slot ${i}`);
@@ -307,7 +307,7 @@ test('a short all-human round reaches Sudden Death, the ring closes and round_en
   const config = app.battle.getConfig();
   assert.equal(config.rules.roundTicks, 600);
   assert.equal(config.rules.suddenDeath, true);
-  assert.equal(config.rules.chaos, 0);
+  assert.equal(config.rules.chaos, 2);
 
   const initialRadius = match.getState().ring.radius;
   let sawSuddenDeath = false;

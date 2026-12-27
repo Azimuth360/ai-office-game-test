@@ -87,10 +87,9 @@ Tiers 1-3 go through `rules.startTier` and mini gives every active slot a comple
 `PlayerStats` loadout with a high `mini` count, all through the match config. The sim
 state is never edited directly.
 
-Sudden Death now closes the arena when the round clock runs out. `src/app/battle.js` still
-applies one temporary named rule function to every match, but it now only pins
-`rules.chaos = 0` because mutators do not exist yet; the lobby's `rules.suddenDeath` value
-passes through (true by default).
+Sudden Death now closes the arena when the round clock runs out. The lobby's rules go into
+the match as they are: `rules.chaos` (0 to 3, default 2), mutators, preset and
+`rules.suddenDeath` (true by default). In a campaign the stage sets its own rules.
 
 Sound starts after the first key press, click/tap or gamepad press: browsers only allow audio
 after a user gesture, so the page unlocks the audio context on `keydown`, `pointerdown`,

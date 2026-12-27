@@ -24,7 +24,7 @@ import { createHudScreen } from './hud/index.js';
 
 const MODEL_FIELDS = Object.freeze([
   'lobby', 'startConfig', 'profile', 'campaigns', 'net', 'options', 'devices', 'arenas',
-  'comingSoon',
+  'comingSoon', 'locked',
 ]);
 
 const COMMAND_FIELDS = Object.freeze(['config', 'key', 'value', 'lobby', 'relay', 'room']);
@@ -78,6 +78,7 @@ export function createUI({ root, onCommand = null, storage = null } = {}) {
     devices: [],
     arenas: null,
     comingSoon: [],
+    locked: [],
   };
   let disposed = false;
   let titleShown = false;

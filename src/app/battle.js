@@ -16,7 +16,7 @@ import { createSound } from './sound.js';
 import { createRecorder } from './replay.js';
 import { campaignRegistry } from '../campaigns/index.js';
 import {
-  comingSoonStages, createProfileStore, isComingSoonStage, prepareCampaignStart,
+  comingSoonStages, createProfileStore, isComingSoonStage, lockedKeys, prepareCampaignStart,
 } from './campaign.js';
 
 const DEFAULT_SEED = 0x51a7c0de;
@@ -54,24 +54,6 @@ export function normalizeDebugBomb(value) {
 }
 
 /**
- * The shrinking ring now handles sudden death, so the lobby's suddenDeath value passes through
- * (true by default). Chaos is pinned to 0 because mutators do not exist yet.
- *
- * @param {object} config a valid MatchConfig
- * @returns {object} a fresh MatchConfig with the temporary battle rules
- */
-export function withTemporaryRules(config) {
-  return {
-    ...config,
-    rules: {
-      ...config.rules,
-      chaos: 0,
-      mutators: Array.isArray(config.rules.mutators) ? [...config.rules.mutators] : [],
-    },
-  };
-}
-
-/**
  * Applies the ?bomb debug option through the match config only, never by editing sim state.
  * Tiers 1-3 use rules.startTier. Mini gives every active slot a complete PlayerStats loadout
  * with a high mini count.
@@ -100,7 +82,7 @@ export function withDebugBomb(config, bomb) {
 }
 
 /**
- * Copies a MatchConfig and applies the temporary battle rules and optional debug setup.
+ * Copies a MatchConfig and applies the optional debug setup.
  *
  * @param {object} rawConfig a valid MatchConfig
  * @param {*} bomb raw debug value
@@ -118,7 +100,7 @@ function prepareMatchConfig(rawConfig, bomb) {
       mutators: Array.isArray(rawConfig.rules.mutators) ? [...rawConfig.rules.mutators] : [],
     },
   };
-  return withDebugBomb(withTemporaryRules(base), bomb);
+  return withDebugBomb(base, bomb);
 }
 
 /**
@@ -210,6 +192,17 @@ export function createBattle(options = {}) {
   const sound = createSound(audio);
   const profileStore = createProfileStore(profileStorage, { campaigns: campaignRegistry });
 
+  /**
+   * Returns the reward keys locked right now, or [] when no profile storage was injected
+   * (an ephemeral harness without a saved profile keeps every arena and preset open).
+   *
+   * @returns {string[]} locked reward keys for the current profile
+   */
+  function currentLocked() {
+    if (!profileStorage) return [];
+    return lockedKeys(campaignRegistry, profileStore.getProfile());
+  }
+
   let fallbackSeed = DEFAULT_SEED;
   /** @returns {number} a uint32 seed from the injected source */
   function nextSeed() {
@@ -271,21 +264,55 @@ export function createBattle(options = {}) {
   }
 
   /**
-   * Pushes the current lobby, start config, devices and arena list to the UI.
+   * Replaces a locked Battle choice with an open one: a locked arena becomes the first open
+   * arena of listArenas() and a locked preset becomes 'none'. Campaign lobbies are left alone.
+   *
+   * @param {object} state current LobbyState
+   * @returns {object} the next LobbyState, or the same object when nothing changed
+   */
+  function normalizeLockedLobby(state) {
+    if (!state || state.mode !== 'battle') return state;
+    const locked = new Set(currentLocked());
+    let next = state;
+    if (locked.has(`arena:${next.arenaId}`)) {
+      const firstOpen = factories.listArenas().find((id) => !locked.has(`arena:${id}`));
+      if (typeof firstOpen === 'string' && firstOpen !== next.arenaId) {
+        next = reduceLobby(next, { type: 'setArena', seat: null, value: firstOpen });
+      }
+    }
+    const preset = next.rules && typeof next.rules.preset === 'string'
+      ? next.rules.preset
+      : 'none';
+    if (locked.has(`preset:${preset}`)) {
+      next = reduceLobby(next, { type: 'setPreset', seat: null, value: 'none' });
+    }
+    return next;
+  }
+
+  /**
+   * Pushes the current lobby, start config, devices, arena list and locked rewards to the UI.
    *
    * @param {number} [seedValue] seed for the start config
    * @param {string[]} [devices] current device list, read from input when omitted
+   * @param {object} [extra] additional model fields sent in the same update
    * @returns {void}
    */
-  function refreshLobbyModel(seedValue = currentSeed, devices = input.listDevices()) {
+  function refreshLobbyModel(
+    seedValue = currentSeed,
+    devices = input.listDevices(),
+    extra = null,
+  ) {
     const startConfig = canStart(lobby) ? toMatchConfig(lobby, seedValue) : null;
     sentDevices = devices;
-    ui.setModel({
+    const model = {
       lobby,
       startConfig,
       devices,
       arenas: factories.listArenas(),
-    });
+      locked: currentLocked(),
+    };
+    if (extra && typeof extra === 'object') Object.assign(model, extra);
+    ui.setModel(model);
   }
 
   /** Disposes the active match and transport and clears per-match state. */
@@ -371,6 +398,7 @@ export function createBattle(options = {}) {
     if (command.type === 'lobby') {
       if (command.lobby && typeof command.lobby === 'object') {
         lobby = reduceLobby(lobby, command.lobby);
+        lobby = normalizeLockedLobby(lobby);
         refreshLobbyModel();
       }
       return;
@@ -644,7 +672,10 @@ export function createBattle(options = {}) {
         const view = match.getView();
         const slots = activeConfig && Array.isArray(activeConfig.slots) ? activeConfig.slots : [];
         const outcome = profileStore.finishMatch(result, slots, { debug: Boolean(debugBomb) });
-        if (!debugBomb) ui.setModel({ profile: outcome.profile });
+        if (!debugBomb) {
+          lobby = normalizeLockedLobby(lobby);
+          refreshLobbyModel(currentSeed, input.listDevices(), { profile: outcome.profile });
+        }
         if (result.mode === 'campaign') {
           ui.showScreen('campaign', {
             result,
@@ -660,6 +691,7 @@ export function createBattle(options = {}) {
     return frame;
   }
 
+  lobby = normalizeLockedLobby(lobby);
   refreshLobbyModel(currentSeed);
   ui.setModel({ profile: profileStore.getProfile(), campaigns: campaignRegistry });
   ui.setModel({ comingSoon: comingSoonStages(campaignRegistry) });

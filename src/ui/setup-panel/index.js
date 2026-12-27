@@ -47,6 +47,54 @@ export function availableArenas(model) {
 }
 
 /**
+ * Returns the set of locked reward keys from the model, tolerating missing fields.
+ *
+ * @param {object|null} model current UI model
+ * @returns {Set<string>} locked reward keys
+ */
+function lockedSetOf(model) {
+  const locked = model && Array.isArray(model.locked) ? model.locked : [];
+  return new Set(locked.filter((key) => typeof key === 'string' && key !== ''));
+}
+
+/**
+ * Returns the choices that are not locked, preserving their order.
+ *
+ * @param {string[]} choices full choice list
+ * @param {Set<string>} locked locked reward keys
+ * @param {'arena'|'preset'} kind reward key prefix
+ * @returns {string[]} open choices
+ */
+function openChoices(choices, locked, kind) {
+  return choices.filter((id) => !locked.has(`${kind}:${id}`));
+}
+
+/**
+ * Counts how many choices of one kind are locked in the campaigns.
+ *
+ * @param {Set<string>} locked locked reward keys
+ * @param {'arena'|'preset'} kind reward key prefix
+ * @param {string[]} choices full choice list
+ * @returns {number} locked choice count
+ */
+function lockedCount(locked, kind, choices) {
+  return choices.filter((id) => locked.has(`${kind}:${id}`)).length;
+}
+
+/**
+ * Builds the campaign hint for a row that has locked choices.
+ *
+ * @param {number} count locked choice count
+ * @param {string} singular singular choice noun
+ * @param {string} plural plural choice noun
+ * @returns {string|undefined} hint text, or undefined when nothing is locked
+ */
+function campaignsHint(count, singular, plural) {
+  if (count <= 0) return undefined;
+  return `${count} more ${count === 1 ? singular : plural} in the campaigns`;
+}
+
+/**
  * Returns the active lobby state, falling back to a fresh Battle lobby.
  *
  * @param {object|null} model current UI model
@@ -113,7 +161,7 @@ export function createSetupPanelScreen(ctx) {
       return;
     }
     if (rowId === 'arena') {
-      const list = availableArenas(model);
+      const list = openChoices(availableArenas(model), lockedSetOf(model), 'arena');
       if (list.length === 0) return;
       const currentIndex = list.indexOf(lobby.arenaId);
       const start = currentIndex < 0 ? (dir > 0 ? -1 : 0) : currentIndex;
@@ -141,7 +189,8 @@ export function createSetupPanelScreen(ctx) {
       return;
     }
     if (rowId === 'preset') {
-      const list = ENUMS.BattlePreset;
+      const list = openChoices(ENUMS.BattlePreset, lockedSetOf(model), 'preset');
+      if (list.length === 0) return;
       const current = lobby.rules ? lobby.rules.preset : 'none';
       const currentIndex = list.indexOf(current);
       const start = currentIndex < 0 ? (dir > 0 ? -1 : 0) : currentIndex;
@@ -165,6 +214,7 @@ export function createSetupPanelScreen(ctx) {
     const current = model ?? readModel();
     const lobby = lobbyOf(current);
     const campaign = lobby.mode === 'campaign';
+    const locked = lockedSetOf(current);
     const items = [];
 
     if (!campaign) {
@@ -173,9 +223,14 @@ export function createSetupPanelScreen(ctx) {
         value: TEAM_MODE_LABELS[lobby.teamMode] ?? String(lobby.teamMode ?? ''),
         onAdjust: (step) => adjust('teamMode', step),
       });
+      const arenaChoices = availableArenas(current);
+      const arenaHint = campaignsHint(
+        lockedCount(locked, 'arena', arenaChoices), 'arena', 'arenas',
+      );
       items.push({
         id: 'arena', label: 'Arena', kind: 'value',
         value: ARENA_NAMES[lobby.arenaId] ?? String(lobby.arenaId ?? ''),
+        ...(arenaHint === undefined ? {} : { hint: arenaHint }),
         onAdjust: (step) => adjust('arena', step),
       });
       items.push({
@@ -198,9 +253,13 @@ export function createSetupPanelScreen(ctx) {
 
     if (!campaign) {
       const preset = lobby.rules ? lobby.rules.preset : 'none';
+      const presetHint = campaignsHint(
+        lockedCount(locked, 'preset', ENUMS.BattlePreset), 'preset', 'presets',
+      );
       items.push({
         id: 'preset', label: 'Preset', kind: 'value',
         value: PRESET_LABELS[preset] ?? String(preset ?? 'None'),
+        ...(presetHint === undefined ? {} : { hint: presetHint }),
         onAdjust: (step) => adjust('preset', step),
       });
     }
@@ -208,6 +267,7 @@ export function createSetupPanelScreen(ctx) {
     items.push({
       id: 'chaos', label: 'Chaos', kind: 'value',
       value: String(Number.isFinite(lobby.rules && lobby.rules.chaos) ? lobby.rules.chaos : 0),
+      ...(campaign ? { hint: 'The stage sets its own chaos' } : {}),
       onAdjust: (step) => adjust('chaos', step),
     });
     items.push({

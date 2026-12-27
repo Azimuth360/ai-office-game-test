@@ -235,7 +235,7 @@ test('two devices go from title through lobby, setup, a scripted match and resul
   assert.equal(config.slots[1].kind, 'human');
   assert.equal(config.slots[2].kind, 'off');
   assert.equal(config.rules.suddenDeath, true, 'lobby suddenDeath default passes through');
-  assert.equal(config.rules.chaos, 0, 'temporary no-mutators rule');
+  assert.equal(config.rules.chaos, 2, 'lobby chaos default passes through');
   assert.equal(app.renderer.loads.length, 1);
   assert.equal(app.renderer.loads[0].id, 'mossgear');
   assert.equal(match.getState().bombs.length, 0, 'the Start press places no bomb');
@@ -293,7 +293,7 @@ test('two devices go from title through lobby, setup, a scripted match and resul
   assert.equal(newConfig.roundsToWin, oldConfig.roundsToWin);
   assert.deepEqual(newConfig.slots, oldConfig.slots);
   assert.equal(newConfig.rules.suddenDeath, true);
-  assert.equal(newConfig.rules.chaos, 0);
+  assert.equal(newConfig.rules.chaos, 2);
   assert.equal(app.renderer.loads.length, 2, 'a new match loads its arena once');
   assert.equal(app.renderer.loads[1].id, 'mossgear');
   assert.equal(newMatch.getState().bombs.length, 0, 'the Rematch press places no bomb');
@@ -337,7 +337,7 @@ test('time runs out: the round is a draw and the next one starts in the same mat
   const config = app.battle.getConfig();
   assert.equal(config.rules.roundTicks, 120);
   assert.equal(config.rules.suddenDeath, false);
-  assert.equal(config.rules.chaos, 0);
+  assert.equal(config.rules.chaos, 2);
 
   const events = [];
   app.runUntil(() => {
@@ -402,7 +402,7 @@ test('four humans play FFA and Teams; four humans in co-op battle cannot start a
     assert.deepEqual(validate('MatchConfig', config), []);
     assert.equal(config.teamMode, teamMode);
     assert.equal(config.rules.suddenDeath, true);
-    assert.equal(config.rules.chaos, 0);
+    assert.equal(config.rules.chaos, 2);
     for (let i = 0; i < MAX_PLAYERS; i += 1) {
       assert.equal(config.slots[i].kind, 'human', `${teamMode} slot ${i}`);
       assert.equal(config.slots[i].team, teamMode === 'ffa' ? i : i % 2);
@@ -734,7 +734,7 @@ test('?bomb=1,2,3 starts every player at that tier and mini writes a complete lo
     const config = configs[0];
     assert.deepEqual(validate('MatchConfig', config), []);
     assert.equal(config.rules.suddenDeath, true);
-    assert.equal(config.rules.chaos, 0);
+    assert.equal(config.rules.chaos, 2);
     const activeSlots = config.slots.filter((slot) => slot.kind !== 'off');
     assert.ok(activeSlots.length >= 2);
 

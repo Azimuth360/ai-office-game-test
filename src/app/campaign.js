@@ -85,6 +85,84 @@ export function isComingSoonStage(
 }
 
 /**
+ * Returns the reward keys that are locked right now: `arena:<id>` and `preset:<id>`
+ * rewards that a reachable stage can grant and the profile does not hold yet.
+ *
+ * Reachability is a least fixed point: a stage can be reached when the campaign's
+ * requirements are unlocked or earned at another reachable stage and no stage up to it
+ * (inclusive) is coming soon. Rewards of unreachable stages stay open, so nobody is
+ * locked out of an arena or preset that cannot be earned. Cyclic requirements never
+ * hang; a cycle with no entry point cannot be reached.
+ *
+ * @param {object[]} campaigns CampaignDefs in menu order
+ * @param {object|null} profile ProfileState, or a damaged/missing value
+ * @param {string[]} [comingSoon] coming-soon stage ids
+ * @returns {string[]} locked reward keys in campaign, stage and reward order
+ */
+export function lockedKeys(campaigns, profile, comingSoon = comingSoonStages(campaigns)) {
+  const list = Array.isArray(campaigns) ? campaigns : [];
+  const soon = new Set(
+    Array.isArray(comingSoon)
+      ? comingSoon.filter((id) => typeof id === 'string' && id !== '')
+      : [],
+  );
+  const unlocked = new Set();
+  if (isObject(profile) && Array.isArray(profile.unlocked)
+    && profile.unlocked.every((key) => typeof key === 'string')) {
+    for (const key of profile.unlocked) {
+      if (typeof key === 'string' && key !== '') unlocked.add(key);
+    }
+  }
+
+  const earned = new Set(unlocked);
+  const reachableRewards = new Set();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const campaign of list) {
+      if (!isObject(campaign)) continue;
+      const requires = Array.isArray(campaign.requires) ? campaign.requires : [];
+      if (!requires.every((key) => typeof key === 'string' && earned.has(key))) continue;
+      const stages = Array.isArray(campaign.stages) ? campaign.stages : [];
+      let blocked = false;
+      for (const stage of stages) {
+        if (!isObject(stage)) continue;
+        if (typeof stage.id === 'string' && soon.has(stage.id)) blocked = true;
+        if (blocked) continue;
+        const rewards = Array.isArray(stage.rewards) ? stage.rewards : [];
+        for (const key of rewards) {
+          if (typeof key !== 'string' || key === '') continue;
+          reachableRewards.add(key);
+          if (!earned.has(key)) {
+            earned.add(key);
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  const locked = [];
+  const seen = new Set();
+  for (const campaign of list) {
+    if (!isObject(campaign)) continue;
+    const stages = Array.isArray(campaign.stages) ? campaign.stages : [];
+    for (const stage of stages) {
+      if (!isObject(stage)) continue;
+      const rewards = Array.isArray(stage.rewards) ? stage.rewards : [];
+      for (const key of rewards) {
+        if (typeof key !== 'string') continue;
+        if (!key.startsWith('arena:') && !key.startsWith('preset:')) continue;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (reachableRewards.has(key) && !unlocked.has(key)) locked.push(key);
+      }
+    }
+  }
+  return locked;
+}
+
+/**
  * Builds the MatchConfig for one campaign stage start: one round to clear and the
  * carry-over slots from the previous stage's newest cleared result.
  *
