@@ -135,8 +135,8 @@ test('the mix graph has the documented buses, compressor and master', async () =
   assert.equal(gains[2].gain.value, MIX.music * 0.7);
   assert.equal(gains[3].gain.value, 1, 'duck gain starts open');
   assert.ok(gains[2].outputs.has(gains[3]) && gains[3].outputs.has(compressor));
-  assert.ok(gains[0].outputs.has(gains[4]) && gains[4].outputs.has(compressor)
-    && gains[1].outputs.has(compressor));
+  assert.ok(gains[0].outputs.has(compressor) && gains[1].outputs.has(compressor));
+  assert.ok(compressor.outputs.has(gains[4]) && gains[4].outputs.has(master));
 
   audio.setVolume('sfx', 0.5);
   assert.ok(Math.abs(gains[0].gain.value - MIX.sfx * 0.5) < 1e-12);

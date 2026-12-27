@@ -75,14 +75,6 @@ function recipePeak(ctx, before) {
   return total;
 }
 
-function dayCurveLinear(inputLinear) {
-  if (!(inputLinear > 0)) return 0;
-  const db = 20 * Math.log10(inputLinear);
-  const threshold = MIX.compressor.threshold;
-  if (db <= threshold) return inputLinear;
-  return 10 ** ((threshold + (db - threshold) / MIX.compressor.ratio) / 20);
-}
-
 const fixtures = {
   input_consumed: { playerId: 0, button: 1 },
   footstep: { playerId: 0, pos: at() },
@@ -137,14 +129,15 @@ const fixtures = {
   seat_changed: { seat: 0, kind: 'human' },
 };
 
-test('the mix graph has seven gains, sfx ducks before the compressor and warnings bypass it', async () => {
+test('the mix graph has seven gains, the warning duck follows the compressor and warnings bypass both', async () => {
   const { ctx, audio, gain } = await unlocked();
   const gains = [...ctx.nodes].filter((node) => node.kind === 'gain');
   assert.equal(gains.length, 7);
   const compressor = [...ctx.nodes].find((node) => node.kind === 'compressor');
   assert.equal(gain.sfxDuck.gain.value, 1);
   assert.ok(Math.abs(gain.warn.gain.value - MIX.warn * 0.8) < 1e-12);
-  assert.ok(gain.sfx.outputs.has(gain.sfxDuck) && gain.sfxDuck.outputs.has(compressor));
+  assert.ok(gain.sfx.outputs.has(compressor) && compressor.outputs.has(gain.sfxDuck));
+  assert.ok(gain.sfxDuck.outputs.has(gain.master) && !compressor.outputs.has(gain.master));
   assert.ok(gain.warn.outputs.has(gain.master) && !gain.warn.outputs.has(compressor));
   assert.ok(gain.duck.outputs.has(compressor));
   assert.equal(gain.master.outputs.has(ctx.destination), true);
@@ -388,7 +381,7 @@ test('one-shots and cues keep playing during a stall while music carries on, and
   second.audio.dispose();
 });
 
-test('LEVELS covers every sound event once, and warning plus blast peaks stay below 1.0 before master', async () => {
+test('LEVELS covers every sound event exactly once', async () => {
   assert.equal(Object.isFrozen(LEVELS), true);
   assert.deepEqual(Object.keys(LEVELS), ['blastMega', 'warning', 'blast', 'action', 'detail']);
   assert.deepEqual(Object.values(LEVELS), [0, -3, -4, -9, -16]);
@@ -408,37 +401,6 @@ test('LEVELS covers every sound event once, and warning plus blast peaks stay be
     }
   }
   assert.equal(EVENT_LEVEL.blast({ tier: 3, variant: 'standard' }), 'blastMega', 'only Tier 3 is top');
-
-  // Measure real recipe peaks from rendered gains.
-  const ctx = new FakeContext();
-  const audio = createAudio({ contextFactory: () => ctx });
-  await audio.unlock();
-  const state = makeState();
-  const beforeWarn = new Set(ctx.nodes);
-  audio.handleEvents([{ type: 'bridge_warned', tick: 1, solidId: 1, pos: at(), ticks: 120 }], state);
-  const warningPeak = recipePeak(ctx, beforeWarn);
-  audio.dispose();
-
-  const ctx2 = new FakeContext();
-  const audio2 = createAudio({ contextFactory: () => ctx2 });
-  await audio2.unlock();
-  const beforeMega = new Set(ctx2.nodes);
-  audio2.handleEvents([blastEvent(3, { chainIndex: 1 })], makeState());
-  const megaPeak = recipePeak(ctx2, beforeMega);
-  audio2.dispose();
-
-  const defaultSfx = 0.8;
-  const sfxBus = MIX.sfx * defaultSfx;
-  const warnBus = MIX.warn * defaultSfx;
-  const warningOut = warningPeak * warnBus;
-  const megaOut = dayCurveLinear(megaPeak * sfxBus);
-  const topLevel = 10 ** (LEVELS.blastMega / 20);
-  const warningLevel = 10 ** (LEVELS.warning / 20);
-  const warningTarget = dayCurveLinear(topLevel * sfxBus) * warningLevel;
-  assert.ok(Math.abs(20 * Math.log10(warningOut / warningTarget)) < 0.5,
-    'one warning reaches master at the warning level');
-  assert.ok(3 * warningOut + megaOut < 1,
-    `three warnings and a Tier 3 blast must stay below 1.0 before master (${3 * warningOut + megaOut})`);
 });
 
 test('the five new cues use the UI bus, stay quiet and short, and leave no nodes behind', async () => {

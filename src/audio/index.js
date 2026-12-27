@@ -32,7 +32,8 @@ export const MIX = deepFreeze({
   music: 0.55,
   compressor: { threshold: -12, knee: 6, ratio: 6, attack: 0.003, release: 0.08 },
   night: { threshold: -24, master: 0.7, ratio: 18, lift: 5 },
-  warn: 0.101,
+  // Same gain as sfx. The warn bus skips the compressor and its makeup gain, so recipe gains set the level.
+  warn: 0.85,
   warnDuck: { sfx: -5, music: -8 },
   master: 1,
   muteRamp: 0.015,
@@ -364,7 +365,7 @@ export const RING = deepFreeze({
 
 export const PROP = deepFreeze({
   barrel: { drumFrom: 185, drumTo: 55, seconds: 0.28 },
-  crystal: { hz: [1568, 2093, 2637, 3136], seconds: 0.38, gain: 0.325 },
+  crystal: { hz: [1568, 2093, 2637, 3136], seconds: 0.38, gain: 0.2 },
   mine: { beep: 1400, beepSeconds: 0.08, popFrom: 420, popTo: 120, popSeconds: 0.14, seconds: 0.26 },
 });
 
@@ -769,8 +770,11 @@ export function createAudio(options = {}) {
       const now = currentTime();
       warnVoices.add(voice);
       lastWarnAt.set(event.type, now);
-      addDuck({ db: MIX.warnDuck.sfx, attack: 0.01, release: 0.18 }, seconds, sfxDuck);
-      addDuck({ db: MIX.warnDuck.music, attack: 0.01, release: 0.18 }, seconds, musicDuck);
+      // Popcorn Rain warns about a drop every 45 ticks. Ducking for each one would make the whole mix pump.
+      if (event.type !== 'drop_warned') {
+        addDuck({ db: MIX.warnDuck.sfx, attack: 0.01, release: 0.18 }, seconds, sfxDuck);
+        addDuck({ db: MIX.warnDuck.music, attack: 0.01, release: 0.18 }, seconds, musicDuck);
+      }
     }
     return voice;
   }
@@ -1172,8 +1176,8 @@ export function createAudio(options = {}) {
         seconds: 0.32,
         build(voice) {
           for (const hz of notes) {
-            tone(voice, { type: 'sine', from: hz, to: hz, seconds: 0.32, gain: 0.3, attack: 0.006 });
-            tone(voice, { type: 'triangle', from: hz, to: hz, seconds: 0.32, gain: 0.135, attack: 0.006 });
+            tone(voice, { type: 'sine', from: hz, to: hz, seconds: 0.32, gain: 0.23, attack: 0.006 });
+            tone(voice, { type: 'triangle', from: hz, to: hz, seconds: 0.32, gain: 0.1, attack: 0.006 });
           }
         },
       });
@@ -1251,15 +1255,15 @@ export function createAudio(options = {}) {
             const delay = i * BRIDGE.warnEveryMs * MS;
             tone(voice, {
               type: 'sawtooth', from: BRIDGE.groanFrom, to: BRIDGE.groanTo, delay,
-              seconds: 0.42, gain: 0.47, attack: 0.01,
+              seconds: 0.42, gain: 0.64, attack: 0.01,
             });
             tone(voice, {
               type: 'sine', from: BRIDGE.warnHz[0], to: BRIDGE.warnHz[0], delay: delay + 0.02,
-              seconds: 0.18, gain: 0.22, attack: 0.003,
+              seconds: 0.18, gain: 0.3, attack: 0.003,
             });
             tone(voice, {
               type: 'sine', from: BRIDGE.warnHz[1], to: BRIDGE.warnHz[1], delay: delay + 0.12,
-              seconds: 0.18, gain: 0.165, attack: 0.003,
+              seconds: 0.18, gain: 0.22, attack: 0.003,
             });
           }
         },
@@ -1295,10 +1299,10 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.4,
         build(voice) {
-          tone(voice, { type: 'triangle', from: 300, to: 720, seconds: 0.3, gain: 0.9, attack: 0.01 });
+          tone(voice, { type: 'triangle', from: 300, to: 720, seconds: 0.3, gain: 0.5, attack: 0.01 });
           noise(voice, {
             filter: 'bandpass', from: 600, to: 1500, q: 1,
-            seconds: 0.25, gain: 0.4, attack: 0.01,
+            seconds: 0.25, gain: 0.22, attack: 0.01,
           });
         },
       });
@@ -1311,10 +1315,10 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.16,
           build(voice) {
-            tone(voice, { type: 'triangle', from: 170, to: 110, seconds: 0.12, gain: 1.85, attack: 0.002 });
+            tone(voice, { type: 'triangle', from: 170, to: 110, seconds: 0.12, gain: 1.2, attack: 0.002 });
             noise(voice, {
               filter: 'bandpass', from: 3000, to: 1800, q: 1,
-              seconds: 0.1, gain: 0.75, attack: 0.002,
+              seconds: 0.1, gain: 0.5, attack: 0.002,
             });
           },
         });
@@ -1323,8 +1327,8 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.2,
           build(voice) {
-            tone(voice, { type: 'sine', from: 1568, to: 1568, seconds: 0.18, gain: 1.55, attack: 0.003 });
-            tone(voice, { type: 'sine', from: 2093, to: 2093, seconds: 0.18, gain: 0.95, attack: 0.003 });
+            tone(voice, { type: 'sine', from: 1568, to: 1568, seconds: 0.18, gain: 0.45, attack: 0.003 });
+            tone(voice, { type: 'sine', from: 2093, to: 2093, seconds: 0.18, gain: 0.31, attack: 0.003 });
           },
         });
       } else {
@@ -1332,9 +1336,9 @@ export function createAudio(options = {}) {
           priority: PRIORITY.high,
           seconds: 0.18,
           build(voice) {
-            tone(voice, { type: 'square', from: 1400, to: 1400, seconds: 0.06, gain: 1.35, attack: 0.001 });
+            tone(voice, { type: 'square', from: 1400, to: 1400, seconds: 0.06, gain: 0.59, attack: 0.001 });
             tone(voice, {
-              type: 'square', from: 1400, to: 1400, delay: 0.09, seconds: 0.06, gain: 1.2, attack: 0.001,
+              type: 'square', from: 1400, to: 1400, delay: 0.09, seconds: 0.06, gain: 0.52, attack: 0.001,
             });
           },
         });
@@ -1349,7 +1353,7 @@ export function createAudio(options = {}) {
           build(voice) {
             tone(voice, {
               type: 'triangle', from: PROP.barrel.drumFrom, to: PROP.barrel.drumTo,
-              seconds: 0.24, gain: 1.3, attack: 0.002,
+              seconds: 0.24, gain: 0.9, attack: 0.002,
             });
           },
         });
@@ -1452,10 +1456,10 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.22,
         build(voice) {
-          tone(voice, { type: 'sine', from: hz, to: hz * 1.5, seconds: 0.12, gain: 0.7, attack: 0.003 });
+          tone(voice, { type: 'sine', from: hz, to: hz * 1.5, seconds: 0.12, gain: 0.48, attack: 0.003 });
           tone(voice, {
             type: 'sine', from: hz * 1.5, to: hz * 1.5, delay: 0.07,
-            seconds: 0.14, gain: 0.6, attack: 0.003,
+            seconds: 0.14, gain: 0.41, attack: 0.003,
           });
         },
       });
@@ -1469,15 +1473,15 @@ export function createAudio(options = {}) {
         build(voice) {
           if (active) {
             tone(voice, {
-              type: 'sawtooth', from: 220, to: 90, seconds: 0.3, gain: 0.84, attack: 0.02,
+              type: 'sawtooth', from: 220, to: 90, seconds: 0.3, gain: 0.5, attack: 0.02,
             });
             tone(voice, {
-              type: 'triangle', from: 233, to: 95, seconds: 0.3, gain: 0.48, attack: 0.02,
+              type: 'triangle', from: 233, to: 95, seconds: 0.3, gain: 0.28, attack: 0.02,
             });
           } else {
-            tone(voice, { type: 'sine', from: 330, to: 660, seconds: 0.24, gain: 0.78, attack: 0.005 });
+            tone(voice, { type: 'sine', from: 330, to: 660, seconds: 0.24, gain: 0.42, attack: 0.005 });
             tone(voice, {
-              type: 'triangle', from: 660, to: 990, delay: 0.06, seconds: 0.2, gain: 0.52, attack: 0.005,
+              type: 'triangle', from: 660, to: 990, delay: 0.06, seconds: 0.2, gain: 0.28, attack: 0.005,
             });
           }
         },
@@ -1546,7 +1550,7 @@ export function createAudio(options = {}) {
           for (let i = 0; i < 3; i++) {
             tone(voice, {
               type: 'square', from: i === 2 ? base * 1.33 : base, to: i === 2 ? base * 1.33 : base,
-              delay: i * 0.16, seconds: 0.1, gain: 0.86, attack: 0.002,
+              delay: i * 0.16, seconds: 0.1, gain: 0.6, attack: 0.002,
             });
           }
         },
@@ -1576,9 +1580,9 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.4,
         build(voice) {
-          tone(voice, { type: 'triangle', from: 660, to: 330, seconds: 0.15, gain: 0.68, attack: 0.004 });
+          tone(voice, { type: 'triangle', from: 660, to: 330, seconds: 0.15, gain: 0.42, attack: 0.004 });
           tone(voice, {
-            type: 'triangle', from: 440, to: 220, delay: 0.12, seconds: 0.2, gain: 0.62, attack: 0.004,
+            type: 'triangle', from: 440, to: 220, delay: 0.12, seconds: 0.2, gain: 0.38, attack: 0.004,
           });
         },
       });
@@ -1589,9 +1593,9 @@ export function createAudio(options = {}) {
         priority: PRIORITY.high,
         seconds: 0.4,
         build(voice) {
-          tone(voice, { type: 'sine', from: 1800, to: 480, seconds: 0.32, gain: 1.75, attack: 0.004 });
+          tone(voice, { type: 'sine', from: 1800, to: 480, seconds: 0.32, gain: 0.59, attack: 0.004 });
           tone(voice, {
-            type: 'triangle', from: 1320, to: 360, delay: 0.04, seconds: 0.28, gain: 0.82, attack: 0.004,
+            type: 'triangle', from: 1320, to: 360, delay: 0.04, seconds: 0.28, gain: 0.28, attack: 0.004,
           });
         },
       });
@@ -1618,7 +1622,7 @@ export function createAudio(options = {}) {
           build(voice) {
             tone(voice, {
               type: 'sine', from: RING.shrinkFrom, to: RING.shrinkTo,
-              seconds: 0.35, gain: 2.5, attack: 0.004,
+              seconds: 0.35, gain: 0.38, attack: 0.004,
             });
           },
         });
@@ -1637,25 +1641,25 @@ export function createAudio(options = {}) {
               for (let i = 0; i < 3; i++) {
                 noise(voice, {
                   filter: 'bandpass', from: 2400, to: 600, q: 1.4,
-                  delay: i * 0.26, seconds: 0.2, gain: 0.85, attack: 0.01,
+                  delay: i * 0.26, seconds: 0.2, gain: 1.3, attack: 0.01,
                 });
               }
             } else if (attack === 'spin') {
               for (let i = 0; i < 3; i++) {
                 tone(voice, {
                   type: 'sine', from: 520 + i * 140, to: 700 + i * 140,
-                  delay: i * 0.24, seconds: 0.22, gain: 0.85, attack: 0.01,
+                  delay: i * 0.24, seconds: 0.22, gain: 0.59, attack: 0.01,
                 });
               }
             } else {
               for (let i = 0; i < 3; i++) {
                 tone(voice, {
                   type: 'sawtooth', from: 110, to: 70, delay: i * 0.26,
-                  seconds: 0.24, gain: 0.57, attack: 0.01,
+                  seconds: 0.24, gain: 0.55, attack: 0.01,
                 });
                 tone(voice, {
                   type: 'triangle', from: 330, to: 220, delay: i * 0.26,
-                  seconds: 0.2, gain: 0.28, attack: 0.01,
+                  seconds: 0.2, gain: 0.27, attack: 0.01,
                 });
               }
             }
@@ -1669,15 +1673,15 @@ export function createAudio(options = {}) {
             if (event.attack === 'waxSpit') {
               noise(voice, {
                 filter: 'bandpass', from: 2800, to: 400, q: 1.2,
-                seconds: 0.45, gain: 2.5, attack: 0.005,
+                seconds: 0.45, gain: 0.96, attack: 0.005,
               });
             } else {
               tone(voice, {
-                type: 'sine', from: 160, to: 40, seconds: 0.32, gain: 1.7, attack: 0.003,
+                type: 'sine', from: 160, to: 40, seconds: 0.32, gain: 0.68, attack: 0.003,
               });
               noise(voice, {
                 filter: 'bandpass', from: 2200, to: 800, q: 1.3,
-                seconds: 0.07, gain: 0.85, attack: 0.001,
+                seconds: 0.07, gain: 0.35, attack: 0.001,
               });
             }
           },
@@ -1687,10 +1691,10 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.36,
           build(voice) {
-            tone(voice, { type: 'sawtooth', from: 92, to: 68, seconds: 0.3, gain: 1.45, attack: 0.02 });
+            tone(voice, { type: 'sawtooth', from: 92, to: 68, seconds: 0.3, gain: 0.4, attack: 0.02 });
             noise(voice, {
               filter: 'lowpass', from: 420, to: 220, q: 0.7,
-              seconds: 0.26, gain: 1.1, attack: 0.02,
+              seconds: 0.26, gain: 0.3, attack: 0.02,
             });
           },
         });
@@ -1702,7 +1706,7 @@ export function createAudio(options = {}) {
             [880, 1320, 1760].forEach((hz, i) => {
               tone(voice, {
                 type: 'sine', from: hz, to: hz * 1.05, delay: i * 0.06,
-                seconds: 0.24, gain: 0.85, attack: 0.004,
+                seconds: 0.24, gain: 0.28, attack: 0.004,
               });
             });
           },
@@ -1715,7 +1719,7 @@ export function createAudio(options = {}) {
             [660, 440, 220].forEach((hz, i) => {
               tone(voice, {
                 type: 'triangle', from: hz, to: hz, delay: i * 0.12,
-                seconds: 0.5, gain: 0.85, attack: 0.01,
+                seconds: 0.5, gain: 0.38, attack: 0.01,
               });
             });
           },
@@ -1725,7 +1729,7 @@ export function createAudio(options = {}) {
           priority: PRIORITY.low,
           seconds: 0.36,
           build(voice) {
-            tone(voice, { type: 'sine', from: 84, to: 52, seconds: 0.3, gain: 2.55, attack: 0.03 });
+            tone(voice, { type: 'sine', from: 84, to: 52, seconds: 0.3, gain: 0.3, attack: 0.03 });
           },
         });
       }
@@ -1752,7 +1756,7 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.3,
           build(voice) {
-            tone(voice, { type: 'triangle', from: 220, to: 330, seconds: 0.25, gain: 1.3, attack: 0.01 });
+            tone(voice, { type: 'triangle', from: 220, to: 330, seconds: 0.25, gain: 0.6, attack: 0.01 });
           },
         });
       } else if (phase === 'countdown') {
@@ -1760,7 +1764,7 @@ export function createAudio(options = {}) {
           priority: PRIORITY.high,
           seconds: 0.15,
           build(voice) {
-            tone(voice, { type: 'square', from: 660, to: 660, seconds: 0.12, gain: 1.3, attack: 0.002 });
+            tone(voice, { type: 'square', from: 660, to: 660, seconds: 0.12, gain: 0.75, attack: 0.002 });
           },
         });
       } else if (phase === 'playing') {
@@ -1801,7 +1805,7 @@ export function createAudio(options = {}) {
           notes.forEach((hz, i) => {
             tone(voice, {
               type: 'triangle', from: hz, to: hz, delay: i * 0.12,
-              seconds: 0.3, gain: 0.65, attack: 0.004,
+              seconds: 0.3, gain: 0.36, attack: 0.004,
             });
           });
         },
@@ -2023,13 +2027,15 @@ export function createAudio(options = {}) {
     compressor.release.value = MIX.compressor.release;
     master.gain.value = settings.muted ? 0 : settings.night ? MIX.night.master : MIX.master;
 
-    sfx.connect(sfxDuck);
-    sfxDuck.connect(compressor);
+    // The warning duck sits after the compressor. In front of it the ratio would undo most of the 5 dB,
+    // and here it also leaves headroom for the warnings that skip the compressor.
+    sfx.connect(compressor);
     ui.connect(compressor);
     musicGain.connect(duck);
     duck.connect(compressor);
     warn.connect(master);
-    compressor.connect(master);
+    compressor.connect(sfxDuck);
+    sfxDuck.connect(master);
     master.connect(ctx.destination);
 
     return { sfx, ui, music: musicGain, duck, sfxDuck, warn, compressor, master };
