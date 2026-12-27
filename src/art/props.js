@@ -2,6 +2,7 @@
 // fresh object; views register it with the resource tracker and release it.
 import * as THREE from 'three';
 import { ENUMS, PROPS } from '../contracts/constants.js';
+import { mergeGeometries, segmentMatrix } from './cover.js';
 
 /** Primed props grow to this scale. */
 export const PROP_STATUS_SCALE = 1.18;
@@ -275,6 +276,36 @@ export function createLavaGeometry() {
 export function createTideWaterGeometry() {
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   geometry.name = 'hazardTideWater';
+  return geometry;
+}
+
+/**
+ * Flat rectangular outline of a tide pool: four bars, 0.08 m wide and
+ * 0.03 m high, sized to the pool in world units and centred on the origin.
+ * @param {number} width
+ * @param {number} depth
+ * @returns {THREE.BufferGeometry}
+ */
+export function createTideLineGeometry(width, depth) {
+  const w = Math.max(0.05, Number.isFinite(width) ? width : 0.05);
+  const d = Math.max(0.05, Number.isFinite(depth) ? depth : 0.05);
+  const barWidth = 0.08;
+  const barHeight = 0.03;
+  const hx = w / 2;
+  const hz = d / 2;
+  const bars = [
+    { a: [-hx, 0, -hz], b: [hx, 0, -hz], height: barHeight, depth: barWidth },
+    { a: [-hx, 0, hz], b: [hx, 0, hz], height: barHeight, depth: barWidth },
+    { a: [-hx, 0, -hz], b: [-hx, 0, hz], height: barHeight, depth: barWidth },
+    { a: [hx, 0, -hz], b: [hx, 0, hz], height: barHeight, depth: barWidth },
+  ];
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const geometry = mergeGeometries(bars.map(({ a, b, height, depth: barDepth }) => ({
+    geometry: unitBox,
+    matrix: segmentMatrix(a, b, height, barDepth),
+  })));
+  unitBox.dispose();
+  geometry.name = 'hazardTideLine';
   return geometry;
 }
 

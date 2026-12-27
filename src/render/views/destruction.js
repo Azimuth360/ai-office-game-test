@@ -95,6 +95,7 @@ export function createDestructionView(ctx) {
   let warningChevrons = null;
   let toppleOutlines = null;
   let solidSetCache = new Map();
+  let lastUpdateTick = null;
 
   // Reusable update scratch.
   const prevCrateById = new Map();
@@ -147,6 +148,7 @@ export function createDestructionView(ctx) {
     warningChevrons = null;
     toppleOutlines = null;
     cosmeticCursor = 0;
+    lastUpdateTick = null;
     crackGeometry = null;
     chipGeometry = null;
     dustGeometry = null;
@@ -510,7 +512,7 @@ export function createDestructionView(ctx) {
       crack.userData = { type: 'crateDetail', layer: 'destruction', part: 'crateCrack', id: crate.id };
       mesh.add(crack);
       root.add(mesh);
-      crates.set(crate.id, { mesh, crack, def: crate });
+      crates.set(crate.id, { mesh, crack, def: crate, lastSpawnTick: null });
     }
 
     // Props: barrel, crystal and mine at their PROPS sizes.
@@ -619,6 +621,7 @@ export function createDestructionView(ctx) {
         mesh, def, slatted, heavy, isBridge: def.kind === 'bridge', baseGeometry: geometry,
         crack, chip, outline, boxObj,
         shardSet: shardSets[Math.abs(Math.trunc(def.id ?? 0)) % shardSets.length],
+        lastSpawnTick: null,
       });
     }
 
@@ -707,7 +710,7 @@ export function createDestructionView(ctx) {
     toppleOutlines.count += 1;
   }
 
-  function updateCrates(prev, curr, alpha) {
+  function updateCrates(prev, curr, alpha, tick) {
     const prevList = listOf(prev?.crates);
     fillById(prevList, prevCrateById);
     const states = interpolateList(prevList, listOf(curr?.crates), alpha);
@@ -735,7 +738,10 @@ export function createDestructionView(ctx) {
       entry.mesh.userData.visible = alive;
       entry.crack.visible = damaged;
       const before = prevCrateById.get(state.id);
-      if (before && before.alive !== false && !alive) spawnCrateShards(entry, state);
+      if (before && before.alive !== false && !alive && entry.lastSpawnTick !== tick) {
+        entry.lastSpawnTick = tick;
+        spawnCrateShards(entry, state);
+      }
     }
     for (const [id, entry] of crates) {
       if (!seen.has(id)) {
@@ -796,7 +802,7 @@ export function createDestructionView(ctx) {
     }
   }
 
-  function updateSolids(prev, curr, alpha, timeSec) {
+  function updateSolids(prev, curr, alpha, timeSec, tick) {
     const prevList = listOf(prev?.solids);
     const currList = listOf(curr?.solids);
     fillById(prevList, prevSolidById);
@@ -817,10 +823,14 @@ export function createDestructionView(ctx) {
       const box = solidBoxAt(entry.def, state);
       const visible = box !== null && stage !== 'gone' && status !== 'gone';
 
-      if (prevState && prevState.stage !== 'gone' && stage === 'gone') {
+      if (prevState && prevState.stage !== 'gone' && stage === 'gone'
+        && entry.lastSpawnTick !== tick) {
+        entry.lastSpawnTick = tick;
         spawnSolidShards(entry, entry.def);
       }
-      if (prevState && prevState.stage === 'warning' && stage === 'toppled') {
+      if (prevState && prevState.stage === 'warning' && stage === 'toppled'
+        && entry.lastSpawnTick !== tick) {
+        entry.lastSpawnTick = tick;
         spawnDust(entry.def, state?.toppleDir ?? prevState.toppleDir);
       }
 
@@ -1047,9 +1057,15 @@ export function createDestructionView(ctx) {
     const tick = Number.isFinite(curr?.tick) ? curr.tick : 0;
     const timeSec = (tick + alpha) / 60;
 
-    updateCrates(prev, curr, alpha);
+    if (lastUpdateTick !== null && tick < lastUpdateTick) {
+      for (const entry of crates.values()) entry.lastSpawnTick = null;
+      for (const entry of solids.values()) entry.lastSpawnTick = null;
+    }
+    lastUpdateTick = tick;
+
+    updateCrates(prev, curr, alpha, tick);
     updateProps(prev, curr, alpha, timeSec);
-    updateSolids(prev, curr, alpha, timeSec);
+    updateSolids(prev, curr, alpha, timeSec, tick);
     updateDebris(prev, curr, alpha);
     updateCosmetic(dtMs);
   }

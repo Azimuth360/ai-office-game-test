@@ -184,6 +184,15 @@ test('nine pickup kinds have nine different shapes and turn slowly unless reduce
   context.dispose();
 });
 
+function maxLineRadius(geometry) {
+  const position = geometry.getAttribute('position');
+  let max = 0;
+  for (let i = 0; i < position.count; i++) {
+    max = Math.max(max, Math.hypot(position.getX(i), position.getZ(i)));
+  }
+  return max;
+}
+
 test('ring shows a see-through wall at radius and the next radius on the floor only while warning', () => {
   const arena = makeArena();
   const config = makeConfig(arena);
@@ -208,8 +217,8 @@ test('ring shows a see-through wall at radius and the next radius on the floor o
   assert.equal(wall.material.transparent, true);
   assert.ok(wall.material.opacity < 0.5, 'wall is see-through');
   assert.ok(Math.abs(wall.scale.x - 10) < 1e-9);
-  assert.ok(Math.abs(warn.scale.x - 7.5) < 1e-9, 'next radius drawn on the floor');
-  assert.equal(warn.position.y, floor.position.y + 0.007);
+  assert.ok(Math.abs(maxLineRadius(floor.geometry) - 10.12) < 1e-6, 'floor line vertices at radius');
+  assert.ok(Math.abs(maxLineRadius(warn.geometry) - 7.62) < 1e-6, 'next radius drawn on the floor');
 
   state.ring = { phase: 'shrink', step: 1, radius: 7.5, nextRadius: 7.5, ticksLeft: 10 };
   view.update({ prev: null, curr: state, alpha: 1, events: [], dtMs: 0 });

@@ -8,9 +8,9 @@ import { ENUMS } from '../../contracts/constants.js';
 import {
   createBouncePadGeometry, createBounceSpringGeometry, createGustSignGeometry,
   createGustStreakGeometry, createHazardMaterials, createLavaGeometry,
-  createTideWaterGeometry,
+  createTideLineGeometry, createTideWaterGeometry,
 } from '../../art/props.js';
-import { createChevronGeometry, createFrameGeometry } from '../../art/cover.js';
+import { createChevronGeometry } from '../../art/cover.js';
 import { listOf, unit, viewResources } from './common.js';
 
 const CONVEYOR_CAPACITY = 512;
@@ -78,6 +78,7 @@ export function createHazardsView(ctx) {
     unitBox = null;
     conveyorChevrons = null;
     gustStreaks = null;
+    tideLineGeometries = new Map();
   }
 
   function attachStage() {
@@ -96,6 +97,16 @@ export function createHazardsView(ctx) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     stage.add(mesh);
     return mesh;
+  }
+
+  function tideLineGeometryFor(width, depth) {
+    const key = `${width},${depth}`;
+    let geometry = tideLineGeometries.get(key);
+    if (!geometry) {
+      geometry = ownGeometry(createTideLineGeometry(width, depth));
+      tideLineGeometries.set(key, geometry);
+    }
+    return geometry;
   }
 
   function buildHazard(def, index) {
@@ -176,10 +187,10 @@ export function createHazardsView(ctx) {
       water.userData = {
         type: 'hazardPart', layer: 'hazards', part: 'tideWater', kind, id: def.id,
       };
-      const line = new THREE.Mesh(lineGeometry, materials.tideLine);
+      const line = new THREE.Mesh(tideLineGeometryFor(width, depth), materials.tideLine);
       line.name = `hazard:${def.id}:highLine`;
       line.position.set(cx, def.max.y + 0.02, cz);
-      line.scale.set(width, 1, depth);
+      line.scale.set(1, 1, 1);
       line.castShadow = false;
       line.receiveShadow = false;
       line.userData = {
@@ -209,7 +220,7 @@ export function createHazardsView(ctx) {
   let lavaGeometry = null;
   let tideGeometry = null;
   let signGeometry = null;
-  let lineGeometry = null;
+  let tideLineGeometries = new Map();
 
   function load(arena, theme) {
     if (disposed) return;
@@ -229,7 +240,6 @@ export function createHazardsView(ctx) {
     tideGeometry = ownGeometry(createTideWaterGeometry());
     const streakGeometry = ownGeometry(createGustStreakGeometry());
     signGeometry = ownGeometry(createGustSignGeometry());
-    lineGeometry = ownGeometry(createFrameGeometry());
 
     materials = createHazardMaterials(theme);
     for (const [key, material] of Object.entries(materials)) {
@@ -342,8 +352,8 @@ export function createHazardsView(ctx) {
     const waterHeight = Math.max(0.02, range * fraction);
     entry.water.position.set(entry.cx, entry.def.min.y + waterHeight / 2, entry.cz);
     entry.water.scale.set(entry.width, waterHeight, entry.depth);
-    entry.line.position.set(entry.cx, entry.def.max.y + 0.022, entry.cz);
-    entry.line.scale.set(entry.width, 1, entry.depth);
+    entry.line.position.set(entry.cx, entry.def.max.y + 0.02, entry.cz);
+    entry.line.scale.set(1, 1, 1);
   }
 
   function updateGust(entry, timeSec) {
