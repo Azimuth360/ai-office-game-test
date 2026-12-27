@@ -2,7 +2,7 @@
 // Everything between the two OPUS PACK lines is protected: report a bug there, do not edit it.
 import { COVER, DEBRIS, PLAYER, SCORE } from '../../contracts/constants.js';
 import { coverDamageFor } from '../../contracts/battle-rules.js';
-import { len2 } from '../../contracts/dmath.js';
+import { cosTurns, len2, sinTurns } from '../../contracts/dmath.js';
 import { boxDistanceXZ, groundHeightAt, isOccluded, solidBoxAt } from '../../contracts/types.js';
 import { PLAYER_SHAPE, moveBody } from '../collision.js';
 import * as ko from '../ko.js';
@@ -56,6 +56,77 @@ export function hit(ctx, blast) {
       ctx.emit('crate_cracked', { crateId: crate.id, pos: { ...crate.pos } });
     }
   }
+
+  const chain = ctx.state.chains.find((candidate) => candidate.id === blast.chainId);
+  const count = chain ? chain.count : 1;
+  const byId = creditFor(ctx, blast);
+  const reached = [];
+  for (const solid of ctx.state.solids) {
+    const def = ctx.arena.solids.find((candidate) => candidate.id === solid.id);
+    if (!def) continue;
+    if (def.coverClass !== 'light' && def.coverClass !== 'heavy') continue;
+    if (def.kind === 'bridge' || def.kind === 'crumble') continue;
+    if (solid.stage !== 'intact' && solid.stage !== 'cracked') continue;
+    const solidDamage = coverDamageFor(def.coverClass, blast.variant, blast.tier, count);
+    if (!(solidDamage > 0)) continue;
+    const point = nearestPoint(def, blast.pos);
+    if (distance3(blast.pos, point) > blast.radius) continue;
+    if (isOccluded(ctx.arena, ctx.state, blast.pos, point)) continue;
+    reached.push({ solid, def, damage: solidDamage });
+  }
+  for (const { solid, def, damage: solidDamage } of reached) {
+    const pos = boxCentre(def);
+    if (solid.hp <= solidDamage) {
+      if (startTopple(ctx, solid, blast)) continue;
+      solid.stage = 'gone';
+      solid.status = 'gone';
+      solid.hp = 0;
+      ctx.emit('cover_shattered', { solidId: solid.id, pos, byId });
+      ctx.emit('solid_changed', { solidId: solid.id, status: 'gone' });
+      for (let i = 0; i < 2; i++) addDebris(ctx, 'stoneChunk', pos, scatterVelocity(ctx));
+    } else {
+      solid.hp -= solidDamage;
+      solid.stage = 'cracked';
+      ctx.emit('cover_cracked', { solidId: solid.id, pos });
+    }
+  }
+}
+
+/** The point of a box nearest to `from`, in three dimensions. */
+function nearestPoint(box, from) {
+  return {
+    x: Math.min(Math.max(from.x, box.min.x), box.max.x),
+    y: Math.min(Math.max(from.y, box.min.y), box.max.y),
+    z: Math.min(Math.max(from.z, box.min.z), box.max.z),
+  };
+}
+
+const distance3 = (a, b) => len2(len2(a.x - b.x, a.z - b.z), a.y - b.y);
+
+/** The centre of an axis-aligned box. */
+function boxCentre(box) {
+  return {
+    x: (box.min.x + box.max.x) / 2,
+    y: (box.min.y + box.max.y) / 2,
+    z: (box.min.z + box.max.z) / 2,
+  };
+}
+
+/**
+ * A fresh debris launch velocity: 2 to 5 m/s, in a seeded random direction.
+ * @param {object} ctx
+ * @returns {{x: number, y: number, z: number}}
+ */
+export function scatterVelocity(ctx) {
+  const speed = 2 + ctx.random() * 3;
+  const heading = ctx.random();
+  const lift = 0.06 + ctx.random() * 0.03;
+  const flat = len2(1, lift);
+  return {
+    x: (cosTurns(heading) * speed) / flat,
+    y: (lift * speed) / flat,
+    z: (sinTurns(heading) * speed) / flat,
+  };
 }
 
 // ==== OPUS PACK (S5) BEGIN: toppling. Protected. ====
