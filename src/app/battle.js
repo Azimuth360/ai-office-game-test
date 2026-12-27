@@ -43,9 +43,8 @@ export function normalizeDebugBomb(value) {
 }
 
 /**
- * TEMPORARY until J3: there is no shrinking ring yet, so a round could run forever.
- * Turning sudden death off makes the clock end the round as a draw. Chaos is pinned to 0 too,
- * because mutators do not exist yet.
+ * The shrinking ring now handles sudden death, so the lobby's suddenDeath value passes through
+ * (true by default). Chaos is pinned to 0 because mutators do not exist yet.
  *
  * @param {object} config a valid MatchConfig
  * @returns {object} a fresh MatchConfig with the temporary battle rules
@@ -55,7 +54,6 @@ export function withTemporaryRules(config) {
     ...config,
     rules: {
       ...config.rules,
-      suddenDeath: false,
       chaos: 0,
       mutators: Array.isArray(config.rules.mutators) ? [...config.rules.mutators] : [],
     },

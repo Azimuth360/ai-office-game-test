@@ -43,9 +43,10 @@ Tiers 1-3 go through `rules.startTier` and mini gives every active slot a comple
 `PlayerStats` loadout with a high `mini` count, all through the match config. The sim
 state is never edited directly.
 
-Until the shrinking ring and mutators arrive, `src/app/battle.js` applies one temporary
-named rule function to every match: `rules.suddenDeath = false` (the round clock ends a
-round as a draw) and `rules.chaos = 0`.
+Sudden Death now closes the arena when the round clock runs out. `src/app/battle.js` still
+applies one temporary named rule function to every match, but it now only pins
+`rules.chaos = 0` because mutators do not exist yet; the lobby's `rules.suddenDeath` value
+passes through (true by default).
 
 The debug overlay in the bottom-right corner shows the current tick, the median update
 step time in milliseconds and the renderer's draw calls.
@@ -65,6 +66,8 @@ directly with the vendored Three.js loader:
 ```sh
 node --import ./tools/three-loader.mjs --test 'tests/**/*.test.js'
 ```
+
+Run the long match soak by hand with `node --import ./tools/three-loader.mjs --test tests/integration/j3-matches.soak.js`.
 
 The tests never write into the repository. Node resolves the bare specifier `three` through
 `tools/three-loader.mjs`; browsers resolve it through the import map in `index.html`.
