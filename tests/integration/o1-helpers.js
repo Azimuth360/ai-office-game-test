@@ -420,7 +420,7 @@ export function createTable({ seed = 1, relayMs = 20, openDelay = 5, jitterMs = 
     app.input = input ?? createFakeInput(devices);
     app.renderer = renderer ?? createFakeRenderer();
     app.sound = sound ?? createFakeSound();
-    app.fixture = { commands: [], model: { lobby: null, startConfig: null, net: null, arenas: null } };
+    app.fixture = { commands: [], events: [], model: { lobby: null, startConfig: null, net: null, arenas: null } };
 
     if (ui !== null) {
       app.ui = ui;

@@ -13,6 +13,7 @@ import { createSession } from './session.js';
 import { createSound } from './sound.js';
 
 const MODEL_SEED = 1;
+const END_WAIT_TICKS = 60; // after the result, wait at most this long for frames that may never come
 const MATCH_PHASES = new Set(['playing', 'stalled', 'desync']);
 const END_PHASES = new Set(['closed', 'desync']);
 
@@ -102,6 +103,7 @@ function matchNetChanged(before, after) {
  * @returns {{
  *   handleCommand: (command: object) => boolean,
  *   advance: (dtMs: number) => object|null,
+ *   observeIntents: (entries: object[]) => void,
  *   isActive: () => boolean,
  *   getStatus: () => object,
  *   getMatch: () => object|null,
@@ -164,6 +166,8 @@ export function createOnline(options = {}) {
   let resultUpdate = null;
   let resultEndAt = null;
   let sessionStopped = false;
+  let putAwayAtEnd = false; // the player left the results before everybody had the last tick
+  let quitFromResults = false; // the screen that follows tells whether the player also leaves the room
   let desyncHandled = false;
   let closedHandled = false;
 
@@ -367,11 +371,7 @@ export function createOnline(options = {}) {
       arenas = [];
     }
     if (ui && typeof ui.setModel === 'function') {
-      try {
-        ui.setModel({ net: status, lobby, startConfig, arenas });
-      } catch {
-        // A broken UI must not stop the loop.
-      }
+      ui.setModel({ net: status, lobby, startConfig, arenas });
     }
     lastPushedNet = status;
     modelDirty = false;
@@ -461,6 +461,27 @@ export function createOnline(options = {}) {
     resultUpdate = null;
     resultEndAt = null;
     sessionStopped = false;
+    putAwayAtEnd = false;
+  }
+
+  /**
+   * Puts a finished match away and stays in the room. The others may still need this peer's last frames.
+   * @returns {void}
+   */
+  function putAwayFinishedMatch() {
+    if (sessionStopped) disposeLocalMatch();
+    else putAwayAtEnd = true;
+  }
+
+  /**
+   * After Quit on the results screen: Lobby stays in the room, Title leaves it. Both send the same command, so
+   * only the screen that opened next tells them apart.
+   * @returns {void}
+   */
+  function settleQuit() {
+    if (!quitFromResults) return;
+    quitFromResults = false;
+    if (engaged && ui && typeof ui.getScreen === 'function' && ui.getScreen() === 'title') leaveRoom();
   }
 
   /**
@@ -472,13 +493,7 @@ export function createOnline(options = {}) {
     if (!arena || arena === loadedArena) return;
     loadedArena = arena;
     soundCall('setArena', arena.id);
-    if (renderer && typeof renderer.loadArena === 'function') {
-      try {
-        renderer.loadArena(arena);
-      } catch {
-        // Arena loading errors belong to the renderer caller.
-      }
-    }
+    if (renderer && typeof renderer.loadArena === 'function') renderer.loadArena(arena);
   }
 
   /**
@@ -578,8 +593,7 @@ export function createOnline(options = {}) {
         });
         const events = inner.update(effective);
         infoState.updates += 1;
-        const hash = hashState(inner.getState());
-        if ((t + 1) % NET.hashEvery === 0) activeTransport.reportHash(t, hash);
+        if ((t + 1) % NET.hashEvery === 0) activeTransport.reportHash(t, hashState(inner.getState()));
         if (infoState.resultAt === null) {
           try {
             if (inner.getResult()) infoState.resultAt = t;
@@ -635,13 +649,7 @@ export function createOnline(options = {}) {
     sessionStopped = false;
     lastFrame = null;
 
-    if (ui && typeof ui.showScreen === 'function') {
-      try {
-        ui.showScreen('hud');
-      } catch {
-        // UI errors must not break the match.
-      }
-    }
+    if (ui && typeof ui.showScreen === 'function') ui.showScreen('hud');
     applyArena(wrapped.getArena());
     markModelDirty();
   }
@@ -759,6 +767,7 @@ export function createOnline(options = {}) {
         // endMatch must not throw from the frame loop.
       }
     }
+    if (putAwayAtEnd) disposeLocalMatch();
     markModelDirty();
   }
 
@@ -794,32 +803,11 @@ export function createOnline(options = {}) {
         soundCall('setMusic', 'menu');
         return;
       }
-      let humans = [];
-      try {
-        const state = match.getState();
-        if (state && Array.isArray(state.players)) {
-          humans = state.players.filter((player) => player && player.active !== false && player.kind === 'human');
-        }
-      } catch {
-        humans = [];
-      }
-      if (humans.length === 0 && matchInfo && Array.isArray(matchInfo.config.slots)) {
-        for (let seat = 0; seat < MAX_PLAYERS && seat < matchInfo.config.slots.length; seat += 1) {
-          const slot = matchInfo.config.slots[seat];
-          if (slot && slot.kind === 'human') humans.push({ id: seat, team: slot.team });
-        }
-      }
-      if (humans.length === 0) {
-        soundCall('setMusic', 'menu');
-        return;
-      }
-      if (winnerTeam !== null) {
-        soundCall('setMusic', humans.some((player) => player.team === winnerTeam) ? 'victory' : 'defeat');
-      } else if (winnerId !== null) {
-        soundCall('setMusic', humans.some((player) => player.id === winnerId) ? 'victory' : 'defeat');
-      } else {
-        soundCall('setMusic', 'menu');
-      }
+      // Every computer plays the music of its own seats: one hears victory while another hears defeat.
+      const { config, owners, self } = matchInfo;
+      const won = owners.some((owner, seat) => owner === self
+        && (winnerTeam !== null ? config.slots[seat].team === winnerTeam : seat === winnerId));
+      soundCall('setMusic', won ? 'victory' : 'defeat');
       return;
     }
     if (view.phase === 'suddenDeath') soundCall('setMusic', 'suddenDeath');
@@ -828,7 +816,9 @@ export function createOnline(options = {}) {
   }
 
   /**
-   * Records confirm intents so further own seats learn their local devices.
+   * Records confirm intents so own seats learn their local devices. While no room is open the app hands in the
+   * intents that it polls itself. Otherwise the room would open for the first device in the list, not for the one
+   * that the player holds.
    * @param {*} entries device intents from pollDevices
    * @returns {void}
    */
@@ -931,6 +921,11 @@ export function createOnline(options = {}) {
 
     if (type === 'restart') {
       if (!roomActive) return false;
+      if (status.peer !== 0) {
+        // Only the host restarts. A running match goes on, or this peer would drop out of it.
+        if (matchEnded) putAwayFinishedMatch();
+        return true;
+      }
       disposeLocalMatch();
       if (modeHasRoomMatch(matchContext)) {
         if (typeof client.endMatch === 'function') {
@@ -954,6 +949,11 @@ export function createOnline(options = {}) {
     }
 
     if (type === 'quit') {
+      if (roomActive && match !== null && matchEnded) {
+        putAwayFinishedMatch();
+        quitFromResults = true;
+        return true;
+      }
       if (roomActive && matchContext) {
         leaveRoom();
         return true;
@@ -963,7 +963,8 @@ export function createOnline(options = {}) {
 
     if (type === 'resume') {
       if (!roomActive && !matchContext) return false;
-      // Online play never pauses.
+      // Online play never pauses. One ignored sample: the press that closed the menu must not reach the game.
+      if (match !== null && input && typeof input.sample === 'function') input.sample();
       return true;
     }
 
@@ -1021,12 +1022,9 @@ export function createOnline(options = {}) {
       flushModel();
 
       if (ui && typeof ui.handleIntents === 'function' && deviceIntents.length > 0) {
-        try {
-          ui.handleIntents(deviceIntents);
-        } catch {
-          // UI intent handling must not stop the frame.
-        }
+        ui.handleIntents(deviceIntents);
       }
+      settleQuit();
 
       if (!engaged && client === null) {
         if (modelDirty) flushModel(true);
@@ -1038,6 +1036,9 @@ export function createOnline(options = {}) {
       detectModelChanges();
 
       if (!match) {
+        // Restart and Rematch open the HUD by themselves. Without a new match the room's lobby is the place to wait.
+        if (engaged && statusNow().phase === 'lobby' && ui && typeof ui.getScreen === 'function'
+          && ui.getScreen() === 'hud') ui.showScreen('lobby');
         syncMusic();
         flushModel();
         return null;
@@ -1045,15 +1046,8 @@ export function createOnline(options = {}) {
 
       const screen = ui && typeof ui.getScreen === 'function' ? ui.getScreen() : 'hud';
       if (sessionStopped || session === null) {
-        if (lastFrame) {
-          const held = { ...lastFrame, events: [] };
-          if (renderer && typeof renderer.render === 'function') {
-            try {
-              renderer.render(held);
-            } catch {
-              // Render errors belong to the renderer caller.
-            }
-          }
+        if (lastFrame && renderer && typeof renderer.render === 'function') {
+          renderer.render({ ...lastFrame, events: [] });
         }
         syncMusic();
         flushModel();
@@ -1066,11 +1060,6 @@ export function createOnline(options = {}) {
         flushModel();
         return null;
       }
-      const transportStatus = transport && typeof transport.status === 'function'
-        ? (() => { try { return transport.status(); } catch { return null; } })()
-        : null;
-      const stalled = Boolean(transportStatus && transportStatus.phase === 'stalled');
-
       let view = null;
       try {
         view = match.getView();
@@ -1078,44 +1067,16 @@ export function createOnline(options = {}) {
         view = null;
       }
 
-      if (!stalled) {
-        if (!matchEnded) soundCall('handleEvents', frame.events, frame.curr);
-        const arena = (() => { try { return match.getArena(); } catch { return loadedArena; } })();
-        applyArena(arena);
-        lastFrame = frame;
-        if (renderer && typeof renderer.render === 'function') {
-          try {
-            const outFrame = matchEnded ? { ...frame, events: [] } : frame;
-            renderer.render(outFrame);
-          } catch {
-            // Render errors belong to the renderer caller.
-          }
-        }
-        if (!matchEnded) {
-          if (ui && typeof ui.handleEvents === 'function') {
-            try {
-              ui.handleEvents(frame.events);
-            } catch {
-              // UI events must not stop the frame.
-            }
-          }
-          if (ui && typeof ui.update === 'function' && view !== null) {
-            try {
-              ui.update(frame.curr, view);
-            } catch {
-              // UI updates must not stop the frame.
-            }
-          }
-        }
-      } else {
-        const held = { ...frame, events: [] };
-        if (renderer && typeof renderer.render === 'function') {
-          try {
-            renderer.render(held);
-          } catch {
-            // Render errors belong to the renderer caller.
-          }
-        }
+      // A frame can run some ticks and then wait for a late seat, so its events always count.
+      // In a frame that only waits, the session returns the held picture and no events.
+      const events = matchEnded ? [] : frame.events;
+      lastFrame = frame;
+      if (events.length > 0) soundCall('handleEvents', events, frame.curr);
+      applyArena(match.getArena());
+      if (renderer && typeof renderer.render === 'function') renderer.render({ ...frame, events });
+      if (!matchEnded && ui) {
+        if (events.length > 0 && typeof ui.handleEvents === 'function') ui.handleEvents(events);
+        if (view !== null && typeof ui.update === 'function') ui.update(frame.curr, view);
       }
 
       if (!matchEnded) {
@@ -1129,23 +1090,22 @@ export function createOnline(options = {}) {
           matchEnded = true;
           resultUpdate = matchInfo && matchInfo.resultAt !== null ? matchInfo.resultAt : (matchInfo ? matchInfo.updates - 1 : 0);
           const delayTicks = matchInfo ? matchInfo.delayTicks : 1;
-          resultEndAt = resultUpdate + delayTicks + 1;
+          // Taking tick T proves that everybody has all frames up to T - delayTicks - 1. So after this many
+          // updates nobody can still lack a frame up to the result. Later frames change nothing.
+          resultEndAt = resultUpdate + delayTicks + 2;
           if (!resultShown) {
             resultShown = true;
-            if (ui && typeof ui.showScreen === 'function') {
-              try {
-                ui.showScreen('results', { result, view });
-              } catch {
-                // UI screen changes must not stop the frame.
-              }
-            }
+            if (ui && typeof ui.showScreen === 'function') ui.showScreen('results', { result, view });
           }
         }
       }
 
       if (matchEnded && !sessionStopped) {
         const updates = matchInfo ? matchInfo.updates : 0;
-        if (updates >= resultEndAt && !stalled) finishRunningMatch();
+        const status = transport.status();
+        // Someone who ended first sends nothing more. If a direct link lost the last frames, they never come.
+        const alone = status.phase === 'stalled' && status.stalledTicks >= END_WAIT_TICKS;
+        if (updates >= resultEndAt || alone) finishRunningMatch();
       }
 
       syncClientEnd();
@@ -1157,6 +1117,18 @@ export function createOnline(options = {}) {
     } finally {
       inAdvance = false;
     }
+  }
+
+  /**
+   * One frame, and the final status when the player left the room in it. The app stops calling `advance` after
+   * that, so a status held back by the limit of one model per frame would never arrive.
+   * @param {number} dtMs elapsed frame time in milliseconds
+   * @returns {object|null} the frame sent to the renderer, or null
+   */
+  function advanceAndReport(dtMs) {
+    const frame = advance(dtMs);
+    if (!disposed && !engaged && modelDirty) flushModel(true);
+    return frame;
   }
 
   /**
@@ -1192,7 +1164,8 @@ export function createOnline(options = {}) {
 
   return {
     handleCommand,
-    advance,
+    advance: advanceAndReport,
+    observeIntents,
     isActive: () => engaged && !disposed,
     getStatus: () => statusNow(),
     getMatch: () => match,
