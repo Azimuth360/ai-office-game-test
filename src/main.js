@@ -1,48 +1,49 @@
-// FUSE RIOT graybox entry point. Wires contracts, the fixed loop and the boot stubs.
-import { GRAYBOX_ARENA, TITLE } from './contracts/constants.js';
-import { createMatchRules, createSlots } from './contracts/types.js';
+// FUSE RIOT entry point. Browser objects, resize, animation frames and the error box live here.
+// All game wiring lives in src/app so Node tests can run it with fake browser objects.
+import { TITLE } from './contracts/constants.js';
 import { assertImplements } from './contracts/interfaces.js';
-import { createFixedLoop } from './boot/loop.js';
-import { createGrayboxSim } from './boot/graybox-sim.js';
-import { createGrayboxView } from './boot/graybox-view.js';
-import { createKeyboard } from './boot/keyboard.js';
-import { createPressBuffer } from './boot/press-buffer.js';
+import { createSim } from './sim/index.js';
+import { createRenderer } from './render/index.js';
+import { createInput } from './input/index.js';
+import { getArena } from './arenas/index.js';
+import { createLocalTransport, createPressBuffer } from './net/index.js';
+import { createBrowserInput, createBrowserRenderer } from './app/browser.js';
+import { showError } from './app/error-box.js';
+import { createGame } from './app/game.js';
 
-/** Shows a human-readable failure in the page's error box. */
-function showError(error) {
-  const box = document.getElementById('error-box');
-  if (!box) return;
-  const detail = error && typeof error === 'object' && 'stack' in error
-    ? String(error.stack)
-    : String(error);
-  box.textContent = `${TITLE} could not start: ${detail}`;
-  box.hidden = false;
+function getErrorBox() {
+  return document.getElementById('error-box');
 }
 
-/** Builds and runs the graybox. Throws on startup failure so showError can report it. */
+/** Builds and runs the walkabout. Throws on startup failure so the caller can report it. */
 function start() {
   const canvas = document.getElementById('game-canvas');
   if (!canvas) throw new Error('missing #game-canvas');
   document.title = TITLE;
 
-  const config = {
-    seed: 0x51a7c0de,
-    arena: GRAYBOX_ARENA,
-    slots: createSlots(['human', 'off', 'off', 'off']),
-    rules: createMatchRules({ chaos: 0, startHearts: 3 }),
-    boss: null,
+  const factories = {
+    createSim, createRenderer, createInput, getArena, createLocalTransport, createPressBuffer,
   };
+  for (const [name, factory] of Object.entries(factories)) {
+    if (typeof factory !== 'function') throw new Error(`missing factory ${name}`);
+  }
 
-  const sim = assertImplements('Sim', createGrayboxSim(config));
-  const renderer = assertImplements('Renderer', createGrayboxView({ canvas }));
-  const input = assertImplements('InputSource', createKeyboard({ target: window }));
-  const pressBuffer = assertImplements('PressBuffer', createPressBuffer());
+  const renderer = assertImplements('Renderer', createBrowserRenderer({
+    window,
+    canvas,
+    createRenderer,
+  }));
+  const input = assertImplements('InputSource', createBrowserInput({
+    window,
+    createInput,
+  }));
 
-  renderer.loadArena(config.arena);
-  renderer.setReducedMotion(
-    typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches === true,
-  );
+  const game = createGame({
+    input,
+    renderer,
+    overlay: document.getElementById('debug-overlay'),
+    now: () => performance.now(),
+  });
 
   /** Keeps the drawing buffer matched to the full-window canvas. */
   function resize() {
@@ -53,39 +54,16 @@ function start() {
   }
   resize();
   window.addEventListener('resize', resize);
-  window.addEventListener('blur', () => pressBuffer.reset());
-
-  let prev = sim.snapshot();
-  let curr = sim.snapshot();
-  let frameEvents = [];
-
-  // Main-loop order from the blueprint: sample, apply the press buffer, step,
-  // consume used presses, snapshot and collect events, then render once per frame.
-  const loop = createFixedLoop({
-    step() {
-      const inputs = pressBuffer.apply(input.sample());
-      const events = sim.step(inputs);
-      pressBuffer.consume(events);
-      prev = curr;
-      curr = sim.snapshot();
-      frameEvents.push(...events);
-    },
-    render(alpha, dtMs) {
-      renderer.render({ prev, curr, alpha, events: frameEvents, dtMs });
-      frameEvents = [];
-    },
-    getTimeScale: () => renderer.getTimeScale(),
-  });
 
   let last = performance.now();
   function frame(now) {
     const dtMs = now - last;
     last = now;
     try {
-      loop.advance(dtMs);
+      game.advance(dtMs);
     } catch (error) {
-      showError(error);
-      return;
+      showError(getErrorBox(), error);
+      return; // stop the animation loop: an error is final
     }
     window.requestAnimationFrame(frame);
   }
@@ -93,14 +71,14 @@ function start() {
 }
 
 window.addEventListener('error', (event) => {
-  showError(event.error ?? event.message);
+  showError(getErrorBox(), event.error ?? event.message);
 });
 window.addEventListener('unhandledrejection', (event) => {
-  showError(event.reason);
+  showError(getErrorBox(), event.reason);
 });
 
 try {
   start();
 } catch (error) {
-  showError(error);
+  showError(getErrorBox(), error);
 }
