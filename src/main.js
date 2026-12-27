@@ -11,6 +11,8 @@ import { createBrowserInput, createBrowserRenderer } from './app/browser.js';
 import { showError } from './app/error-box.js';
 import { createGame } from './app/game.js';
 
+let started = false;
+
 function getErrorBox() {
   return document.getElementById('error-box');
 }
@@ -62,23 +64,24 @@ function start() {
     try {
       game.advance(dtMs);
     } catch (error) {
-      showError(getErrorBox(), error);
+      showError(getErrorBox(), error, TITLE, true);
       return; // stop the animation loop: an error is final
     }
     window.requestAnimationFrame(frame);
   }
   window.requestAnimationFrame(frame);
+  started = true;
 }
 
 window.addEventListener('error', (event) => {
-  showError(getErrorBox(), event.error ?? event.message);
+  showError(getErrorBox(), event.error ?? event.message, TITLE, started);
 });
 window.addEventListener('unhandledrejection', (event) => {
-  showError(getErrorBox(), event.reason);
+  showError(getErrorBox(), event.reason, TITLE, started);
 });
 
 try {
   start();
 } catch (error) {
-  showError(getErrorBox(), error);
+  showError(getErrorBox(), error, TITLE, false);
 }
