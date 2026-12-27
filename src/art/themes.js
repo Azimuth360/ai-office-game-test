@@ -47,8 +47,8 @@ export const THEMES = Object.freeze({
   }),
   // Dusk scrapyard: rusted plates, brass trim and a low orange sunset.
   wickwell: Object.freeze({
-    floorA: '#7C5E4A', floorB: '#6F5340', trim: '#D9C07A', fascia: '#3A2C2E',
-    keyLight: '#FFCB93', sky: '#D98869', ground: '#4A3340', fog: '#8C5E68',
+    floorA: '#7B5A45', floorB: '#6C4D3A', trim: '#D8B364', fascia: '#33262B',
+    keyLight: '#FFC88C', sky: '#C97A60', ground: '#44303B', fog: '#80545F',
   }),
 });
 
