@@ -13,7 +13,7 @@ import { createMatch } from '../../src/modes/index.js';
 import { createSim } from '../../src/sim/index.js';
 import {
   DEFAULT_MATCHES, MAX_UPDATES, WIN_BAND, buildReport, combinationsOfFour,
-  computePlaces, createShardPayload, formatReport, matchSeed, median, mergeShardPayloads,
+  computePlaces, createShardPayload, formatReport, isSelfKo, matchSeed, median, mergeShardPayloads,
   planMatches, quantile, reportJson, shardJson, shardPlan, shardRecords, wilsonInterval,
 } from './report-lib.mjs';
 import {
@@ -194,6 +194,51 @@ test('the plan is balanced, deterministic and stable for 15, 30, 60 and 200 matc
   for (const arenaId of ARENAS.slice(2)) {
     assert.equal(plan200.filter((job) => job.arenaId === arenaId).length, 33);
   }
+});
+
+test('every group meets every arena, so no character is judged on friendlier arenas', () => {
+  const pairs = new Set();
+  for (const job of planMatches({ matches: 90, arenas: ARENAS, characters: CHARS })) {
+    pairs.add(`${job.seats.slice().sort().join()} ${job.arenaId}`);
+  }
+  assert.equal(pairs.size, 90, '15 groups on 6 arenas, each pair once');
+
+  const counts = new Map(CHARS.flatMap((id) => ARENAS.map((arenaId) => [`${id} ${arenaId}`, 0])));
+  for (const job of planMatches({ matches: 200, arenas: ARENAS, characters: CHARS })) {
+    for (const id of job.seats) counts.set(`${id} ${job.arenaId}`, counts.get(`${id} ${job.arenaId}`) + 1);
+  }
+  const values = [...counts.values()];
+  assert.ok(Math.max(...values) - Math.min(...values) <= 4, `matches per character and arena: ${values}`);
+});
+
+test('a self KO needs an own hit inside the credit time and nobody else credited', () => {
+  const ko = { playerId: 2, byId: null, tick: 1000 };
+  assert.equal(isSelfKo(ko, { byId: 2, tick: 1000 }, 180), true);
+  assert.equal(isSelfKo(ko, { byId: 2, tick: 821 }, 180), true);
+  assert.equal(isSelfKo(ko, { byId: 2, tick: 820 }, 180), false);
+  assert.equal(isSelfKo(ko, { byId: 1, tick: 1000 }, 180), false);
+  assert.equal(isSelfKo(ko, null, 180), false);
+  assert.equal(isSelfKo({ ...ko, byId: 1 }, { byId: 2, tick: 990 }, 180), false);
+});
+
+test('a round without a winner is counted as a draw and not played again', () => {
+  const job = planMatches({ matches: 1, arenas: ARENAS, characters: CHARS })[0];
+  // Everybody starts far below the arena: all four fall out on the first live tick, with equal points.
+  const createFallingSim = (...args) => {
+    const sim = createSim(...args);
+    for (const player of sim.getState().players) player.pos.y = -1000;
+    return sim;
+  };
+  const deps = { createSim: createFallingSim, createBot, getArena };
+  const record = playMatch(job, SHORT, deps);
+  assert.equal(record.outcome, 'draw');
+  assert.equal(record.winnerSeat, null);
+  assert.equal(record.koCount, 4);
+  assert.deepEqual(record.koCauses, { ringOut: 4 });
+  assert.deepEqual(record.players.map((player) => player.place), [1, 1, 1, 1]);
+  assert.deepEqual(record.players.map((player) => player.selfKos), [0, 0, 0, 0]);
+  assert.equal(record.ticks, 1);
+  assert.equal(buildReport([record], metaFor(1)).totals.draws, 1);
 });
 
 test('Wilson intervals match two hand-worked values and n=0 stays finite', () => {
@@ -461,6 +506,8 @@ test('the command line rejects wrong arguments and help mentions the usage', () 
   assert.throws(() => parseReportArgs(['--merge', 'only.json']), /at least two/);
   assert.equal(parseReportArgs([]).matches, DEFAULT_MATCHES);
   assert.equal(parseReportArgs([]).difficulty, 'normal');
+  assert.equal(parseReportArgs(['--merge', 'a.json', 'b.json']).json, false, 'merge prints the tables');
+  assert.equal(parseReportArgs(['--merge', 'a.json', 'b.json', '--json']).json, true);
   assert.equal(parseReportArgs(['--classic', '--matches', '7']).classic, true);
   assert.deepEqual(parseReportArgs(['--shard', '2/3']).shard, { index: 2, count: 3 });
   assert.ok(HELP.startsWith('Usage: node --import ./tools/three-loader.mjs tests/soak/match-report.mjs'));

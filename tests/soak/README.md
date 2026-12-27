@@ -17,7 +17,8 @@ Options:
 - `--difficulty D`: `easy`, `normal` (default) or `hard`.
 - `--jobs N`: worker threads (default half the CPU threads, at least 1 and at most 4).
 - `--shard i/n`: play only shard `i` of `n` matches and print its JSON part on stdout.
-- `--merge a.json b.json ...`: merge all `n` shard parts into the full report JSON.
+- `--merge a.json b.json ...`: put all `n` shard parts together to the full report (tables, or
+  JSON with `--json`).
 - `--classic`: set `rules.classicStats` so every character has the same stats and no perk.
 - `--json`: print only the report JSON on stdout instead of Markdown tables.
 - `--help`: print the usage.
@@ -33,11 +34,11 @@ One command can be kept short by splitting the plan:
 node --import ./tools/three-loader.mjs tests/soak/match-report.mjs --shard 1/3 > part1.json
 node --import ./tools/three-loader.mjs tests/soak/match-report.mjs --shard 2/3 > part2.json
 node --import ./tools/three-loader.mjs tests/soak/match-report.mjs --shard 3/3 > part3.json
-node --import ./tools/three-loader.mjs tests/soak/match-report.mjs --merge part1.json part2.json part3.json > report.json
+node --import ./tools/three-loader.mjs tests/soak/match-report.mjs --merge part1.json part2.json part3.json
 ```
 
-Each shard is interleaved by match number. Merging the parts produces byte-for-byte the same
-JSON as one `--json` run with the same options.
+Each shard is interleaved by match number. Merging the parts prints byte for byte the
+same report as one run with the same options, as tables or with `--json`.
 
 ## The plan
 
@@ -47,7 +48,8 @@ JSON as one `--json` run with the same options.
   the order also keeps each character's match count within 1 of the others.
 - Seats are chosen deterministically to keep each character's seat counts as even as
   possible; each character sits on each seat at most 2 apart.
-- Arenas cycle in `listArenas()` order, so their counts differ by at most 1.
+- Arenas cycle in `listArenas()` order, so their counts differ by at most 1. In 90 matches every
+  character group meets every arena once, so no character is judged on friendlier arenas.
 - Match `m` always gets seed `matchSeed(m) = (0x51a7c0de + m * 0x9e3779b1) mod 2^32`.
   The first `N` plan entries are the same for every larger plan.
 - A match with no result after 72,000 updates is a timeout. It is listed by arena, seed and
@@ -55,7 +57,8 @@ JSON as one `--json` run with the same options.
 
 ## What the numbers mean
 
-- **Match outcomes**: a win has a winner seat; a draw is a completed match with no winner;
+- **Match outcomes**: a win has a winner seat; a draw is a round that ended with
+  no winner (the game would play it again, the report stops there);
   a timeout is a match with no result within 72,000 updates. Wins, draws and timeouts always
   sum to the number of matches.
 - **Character win rate**: wins divided by the matches that character played. The 95% interval
@@ -65,7 +68,7 @@ JSON as one `--json` run with the same options.
   first place, and players eliminated on the same tick (a double KO) tie.
 - **KOs, ring-outs, bonk KOs**: credited totals from the match result, shown per match played.
 - **Self KOs**: total `player_ko` events where the victim's own action caused the KO (the
-  event credits the victim itself, or credits nobody after a self-inflicted last hit).
+  event credits nobody and the last hit, at most 3 seconds before, was self-inflicted).
 - **Hearts left**: mean hearts at match end.
 - **Best chain**: mean `bestChain` at match end.
 - **Round length**: live round ticks divided by 60. A timeout uses its 72,000 updates.

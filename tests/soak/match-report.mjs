@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { createBot } from '../../src/ai/index.js';
 import { getArena, listArenas } from '../../src/arenas/index.js';
-import { ENUMS, MAX_SLOTS } from '../../src/contracts/constants.js';
+import { ENUMS, MAX_SLOTS, PLAYER } from '../../src/contracts/constants.js';
 import {
   createInputFrame, createMatchRules, createSlots, hashState,
 } from '../../src/contracts/types.js';
@@ -20,7 +20,7 @@ import { createMatch } from '../../src/modes/index.js';
 import { createSim } from '../../src/sim/index.js';
 import {
   DEFAULT_MATCHES, MAX_UPDATES, buildReport, computePlaces, createShardPayload,
-  formatReport, mergeShardPayloads, planMatches, reportJson, shardJson, shardPlan,
+  formatReport, isSelfKo, mergeShardPayloads, planMatches, reportJson, shardJson, shardPlan,
 } from './report-lib.mjs';
 
 const MAX_JOBS = 4;
@@ -35,7 +35,7 @@ Plays four-player free-for-all bot matches and reports balance numbers.
   --difficulty D     easy, normal or hard (default ${DEFAULT_DIFFICULTY})
   --jobs N           worker threads (default: half the CPU threads, at most ${MAX_JOBS})
   --shard i/n        run shard i of n matches and print its JSON part
-  --merge a.json b.json   merge shard JSON parts into the full report JSON
+  --merge a.json b.json   put all shard parts together to the full report
   --classic          set rules.classicStats (equal stats, no perks)
   --json             print only the JSON report on stdout
   --help, -h         show this text
@@ -112,10 +112,6 @@ export function parseReportArgs(argv) {
   if (!options.help && options.shard && options.merge) {
     throw new Error('--shard and --merge cannot be used together');
   }
-  if (!options.help && options.merge && options.json === false) {
-    // Merging always emits the report JSON, so it matches a single --json run byte for byte.
-    options.json = true;
-  }
   return options;
 }
 
@@ -150,27 +146,30 @@ function configForJob(job, difficulty, classicStats, roundTicks) {
 /**
  * Plays one real match and returns its counting record. It only observes the match;
  * it does not change its inputs, rules or state, so the final state hash is the same
- * as playing the same match without counting.
+ * as playing the same match without counting. A drawn round ends the match here as a draw:
+ * the game itself would play another round, and the report could never show a draw.
  *
  * @param {object} job A plan entry.
  * @param {object} [options] Options: difficulty, classicStats, maxUpdates, roundTicks.
+ * @param {object} [deps] createSim, createBot and getArena for createMatch.
  * @returns {object} The match record used by buildReport.
  */
-export function playMatch(job, options = {}) {
+export function playMatch(job, options = {}, deps = MATCH_DEPS) {
   const difficulty = options.difficulty ?? DEFAULT_DIFFICULTY;
   const classicStats = Boolean(options.classicStats);
   const maxUpdates = options.maxUpdates ?? MAX_UPDATES;
   const roundTicks = options.roundTicks;
-  const match = createMatch(configForJob(job, difficulty, classicStats, roundTicks), MATCH_DEPS);
+  const match = createMatch(configForJob(job, difficulty, classicStats, roundTicks), deps);
   const idle = Array.from({ length: MAX_SLOTS }, () => createInputFrame());
   const koCauses = {};
   const koed = [0, 0, 0, 0];
   const selfKos = [0, 0, 0, 0];
-  const selfHurt = [false, false, false, false];
+  const lastHit = [null, null, null, null];
   let koCount = 0;
   let blasts = 0;
   let reachedRing = false;
-  let currentKos = [];
+  const kos = [];
+  let drawn = false;
   let result = null;
   let updates = 0;
 
@@ -178,17 +177,14 @@ export function playMatch(job, options = {}) {
     const events = match.update(idle);
     updates += 1;
     for (const event of events) {
-      if (event.type === 'match_phase' && event.phase === 'intro' && event.round > 1) {
-        currentKos = [];
-        selfHurt.fill(false);
-      }
+      if (event.type === 'round_end' && event.winnerId === null) drawn = true;
       if (event.type === 'ring_changed' && event.phase !== 'idle') reachedRing = true;
       if (event.type === 'match_phase' && event.phase === 'suddenDeath') reachedRing = true;
       if (event.type === 'blast') blasts += 1;
       if (event.type === 'player_hurt') {
         const seat = event.playerId;
         if (seat >= 0 && seat < 4) {
-          selfHurt[seat] = event.byId === seat;
+          lastHit[seat] = event;
         }
       }
       if (event.type === 'player_ko') {
@@ -198,14 +194,13 @@ export function playMatch(job, options = {}) {
         const seat = event.playerId;
         if (seat >= 0 && seat < 4) {
           koed[seat] += 1;
-          if (event.byId === seat || (event.byId === null && selfHurt[seat])) selfKos[seat] += 1;
-          currentKos.push({ seat, tick: event.tick });
-          selfHurt[seat] = false;
+          if (isSelfKo(event, lastHit[seat], PLAYER.creditTicks)) selfKos[seat] += 1;
+          kos.push({ seat, tick: event.tick });
         }
       }
     }
     result = match.getResult();
-    if (result !== null) break;
+    if (result !== null || drawn) break;
   }
 
   const finalHash = hashState(match.snapshot());
@@ -216,9 +211,9 @@ export function playMatch(job, options = {}) {
     for (const player of result.players ?? []) resultPlayers.set(player.playerId, player);
   }
   const winnerSeat = result !== null && view.matchWinnerId !== null ? view.matchWinnerId : null;
-  const outcome = result === null ? 'timeout' : (winnerSeat === null ? 'draw' : 'win');
+  const outcome = winnerSeat !== null ? 'win' : (drawn || result !== null ? 'draw' : 'timeout');
   const winnerCharId = winnerSeat !== null ? (job.seats[winnerSeat] ?? null) : null;
-  const places = computePlaces(4, currentKos);
+  const places = computePlaces(4, kos);
   const players = [];
   for (let seat = 0; seat < 4; seat++) {
     const source = resultPlayers.get(seat) ?? state.players?.[seat] ?? {};
@@ -235,7 +230,7 @@ export function playMatch(job, options = {}) {
       bestChain: Number(source.bestChain) || 0,
     });
   }
-  const ticks = result !== null ? result.ticks : updates;
+  const ticks = result !== null ? result.ticks : (drawn ? state.tick : updates);
   match.dispose();
   return {
     matchNumber: job.matchNumber,
@@ -331,7 +326,7 @@ async function main() {
       const payloads = options.merge.map((file) => JSON.parse(readFileSync(file, 'utf8')));
       const merged = mergeShardPayloads(payloads);
       const report = buildReport(merged.records, merged.meta);
-      process.stdout.write(reportJson(report));
+      process.stdout.write(options.json ? reportJson(report) : `${formatReport(report)}\n`);
       console.error(`[match-report] merged ${merged.records.length} matches in `
         + `${((performance.now() - started) / 1000).toFixed(1)} s`);
       return 0;

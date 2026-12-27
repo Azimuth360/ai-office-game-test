@@ -58,11 +58,6 @@ export function combinationsOfFour(characters) {
 }
 
 /**
- * The uint32 match seed derived only from the 1-based match number.
- * @param {number} matchNumber 1-based match number.
- * @returns {number} A uint32 seed.
- */
-/**
  * Character combinations ordered in perfect-matching rounds for six characters, so every
  * prefix (and therefore every match count) gives each character as near-equal a number of
  * matches as possible. Other character counts fall back to lexicographic order.
@@ -90,10 +85,31 @@ function orderedCombinations(characters) {
   return ordered;
 }
 
+/**
+ * The uint32 match seed derived only from the 1-based match number.
+ * @param {number} matchNumber 1-based match number.
+ * @returns {number} A uint32 seed.
+ */
 export function matchSeed(matchNumber) {
   const n = Number(matchNumber);
   if (!Number.isInteger(n) || n < 1) throw new RangeError(`matchNumber must be a whole number above 0, got ${matchNumber}`);
   return (0x51a7c0de + Math.imul(n, 0x9e3779b1)) >>> 0;
+}
+
+/**
+ * The index of the character group for one match. The six-character order is made of five
+ * rounds of three groups, and inside a round one place always leaves out the same character.
+ * Six arenas also repeat every two rounds. Turning each round by its own number breaks that
+ * tie: every group then meets every arena once in 90 matches.
+ * @param {number} index 0-based match index.
+ * @param {number} groupCount Number of groups.
+ * @param {number} characterCount Number of characters.
+ * @returns {number} Index into orderedCombinations.
+ */
+function groupIndex(index, groupCount, characterCount) {
+  if (characterCount !== 6) return index % groupCount;
+  const round = Math.floor(index / 3);
+  return 3 * (round % 5) + (index + round) % 3;
 }
 
 /**
@@ -149,7 +165,7 @@ export function planMatches(options = {}) {
   const plan = [];
   for (let index = 0; index < matches; index++) {
     const matchNumber = index + 1;
-    const combo = combos[index % combos.length];
+    const combo = combos[groupIndex(index, combos.length, characters.length)];
     plan.push({
       matchNumber,
       arenaId: arenas[index % arenas.length],
@@ -340,6 +356,21 @@ export function computePlaces(seatCount, koEvents) {
     }
     return later + 1;
   });
+}
+
+/**
+ * Whether a KO was the player's own doing. The game never names the player itself in
+ * player_ko.byId, so this looks at the last hit: nobody else is credited, and the player hurt
+ * itself no longer ago than the game keeps a credit. A fall long after an own blast is a
+ * plain fall.
+ * @param {{byId: number|null, playerId: number, tick: number}} ko A player_ko event.
+ * @param {{byId: number|null, tick: number}|null} lastHit The player's last player_hurt event.
+ * @param {number} creditTicks PLAYER.creditTicks.
+ * @returns {boolean} True for a self KO.
+ */
+export function isSelfKo(ko, lastHit, creditTicks) {
+  return ko.byId === null && lastHit !== null && lastHit.byId === ko.playerId
+    && ko.tick - lastHit.tick < creditTicks;
 }
 
 /**
