@@ -30,6 +30,65 @@ const AWARD_HELP = Object.freeze({
 
 const AID_ICON = '\u25C7';
 
+const RESULT_LINE_HEIGHT = 34;
+const RESULT_LINE_GAP = 4;
+const RESULT_LINE_PITCH = RESULT_LINE_HEIGHT + RESULT_LINE_GAP;
+const RESULT_VISIBLE_LINES = 4;
+
+/**
+ * Counts the rendered lines in a results list.
+ *
+ * @param {object|null} list list element
+ * @returns {number} child line count
+ */
+function lineCount(list) {
+  return list && list.children ? list.children.length : 0;
+}
+
+/**
+ * Finds how many lines fit in a results list. Falls back to the stylesheet's
+ * four-line window when the fake DOM has no layout metrics.
+ *
+ * @param {object} list list element
+ * @returns {number} visible line capacity
+ */
+function visibleLineCapacity(list) {
+  const clientHeight = Number(list && list.clientHeight);
+  const scrollHeight = Number(list && list.scrollHeight);
+  if (Number.isFinite(clientHeight) && Number.isFinite(scrollHeight) && clientHeight > 0) {
+    return Math.max(1, Math.floor((clientHeight + RESULT_LINE_GAP) / RESULT_LINE_PITCH));
+  }
+  return RESULT_VISIBLE_LINES;
+}
+
+/**
+ * Highest one-line scroll index for a list, or zero when every line fits.
+ *
+ * @param {object} list list element
+ * @returns {number} maximum scroll index
+ */
+function maxScrollIndex(list) {
+  return Math.max(0, lineCount(list) - visibleLineCapacity(list));
+}
+
+/**
+ * Scrolls one list by a whole number of lines.
+ *
+ * @param {object} list list element
+ * @param {number} delta line step, +1 down or -1 up
+ * @returns {boolean} true when the list has hidden lines
+ */
+function scrollListByLine(list, delta) {
+  const maxIndex = maxScrollIndex(list);
+  if (maxIndex <= 0) return false;
+  const current = Number.isFinite(list.scrollTop)
+    ? Math.round(list.scrollTop / RESULT_LINE_PITCH)
+    : 0;
+  const next = Math.min(maxIndex, Math.max(0, current + delta));
+  list.scrollTop = next * RESULT_LINE_PITCH;
+  return true;
+}
+
 /**
  * Character display name for a result player, or a safe fallback.
  *
@@ -125,6 +184,17 @@ export function createResultsScreen(ctx) {
   const medalsNode = ctx.el('div', 'ui-results__empty');
   let lastData = null;
 
+  /**
+   * Returns the first list that has more lines than fit, if any.
+   *
+   * @returns {object|null} scrollable list element
+   */
+  function overflowList() {
+    if (maxScrollIndex(playersList) > 0) return playersList;
+    if (maxScrollIndex(awardsList) > 0) return awardsList;
+    return null;
+  }
+
   for (const [award, label] of Object.entries(AWARD_LABELS)) {
     const guide = ctx.el('div', 'ui-award-guide');
     const nameNode = ctx.el('span', 'ui-award-guide__name', label);
@@ -212,6 +282,9 @@ export function createResultsScreen(ctx) {
       setText(medalsNode, '');
       setHidden(medalsNode, true);
     }
+
+    playersList.scrollTop = 0;
+    awardsList.scrollTop = 0;
   }
 
   function rematch() {
@@ -259,6 +332,17 @@ export function createResultsScreen(ctx) {
       if (intent === 'back') {
         toTitle();
         return;
+      }
+      const overflow = overflowList();
+      if (overflow) {
+        if (intent === 'up' || intent === 'down') {
+          scrollListByLine(overflow, intent === 'down' ? 1 : -1);
+          return;
+        }
+        if (intent === 'left' || intent === 'right') {
+          menu.handleIntent(intent === 'left' ? 'up' : 'down', deviceId ?? null);
+          return;
+        }
       }
       menu.handleIntent(intent, deviceId ?? null);
     },

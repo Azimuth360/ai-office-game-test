@@ -165,10 +165,16 @@ export function createHudScreen(ctx) {
     for (const flag of [kickNode, remoteNode, megaCoreNode, minisNode, overchargedNode, curseNode, koNode, carriedNode]) {
       flag.hidden = true;
     }
-    pillRoot.append(
-      seatNode, shapeNode, charNode, heartsNode, winsNode, bombsNode, fireNode, speedNode,
+    const firstLine = ctx.el('div', 'ui-player__line ui-player__line--first');
+    firstLine.append(
+      seatNode, shapeNode, charNode, heartsNode, winsNode,
+    );
+    const secondLine = ctx.el('div', 'ui-player__line ui-player__line--second');
+    secondLine.append(
+      bombsNode, fireNode, speedNode,
       kickNode, remoteNode, megaCoreNode, minisNode, overchargedNode, curseNode, koNode, carriedNode,
     );
+    pillRoot.append(firstLine, secondLine);
     playersRoot.appendChild(pillRoot);
     pills.push({
       root: pillRoot,

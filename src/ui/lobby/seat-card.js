@@ -275,6 +275,8 @@ export function createSeatCard(ctx, index, handlers) {
     setAttribute(root, 'role', kind === 'off' ? 'button' : 'group');
     setAttribute(root, 'aria-label', `Seat ${index + 1}`);
     setText(deviceNode, seatDeviceName(kind === 'off' ? null : seat));
+    const isFfa = Boolean(lobby && lobby.teamMode === 'ffa');
+    setHidden(teamBadge, isFfa);
 
     const showOpen = kind === 'off';
     const human = kind === 'human';
@@ -308,7 +310,7 @@ export function createSeatCard(ctx, index, handlers) {
     // ready values. Human cards repeat those as menu rows and keep only the perk line.
     const showLines = kind === 'bot';
     setHidden(colourLine, !showLines);
-    setHidden(teamLine, !showLines);
+    setHidden(teamLine, !showLines || isFfa);
     setHidden(assistLine, !showLines);
     setHidden(readyLine, !showLines);
     setHidden(perkLine, false);
