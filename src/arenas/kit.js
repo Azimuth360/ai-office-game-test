@@ -367,6 +367,58 @@ export function conveyor(builder, spec) {
 }
 
 /**
+ * A non-conveyor hazard box: bouncePad, lava, tide or gust. The direction may
+ * be zero (lava) or point straight up (bouncePad), and any non-zero direction
+ * is normalised in 3D. Timing and power follow the conveyor validation rules.
+ * @param {object} builder
+ * @param {{kind: 'bouncePad'|'lava'|'tide'|'gust', min: object, max: object,
+ *   dir: object, power?: number, periodTicks?: number, activeTicks?: number}} spec
+ * @returns {object} HazardDef
+ */
+export function hazard(builder, spec) {
+  if (!spec || typeof spec !== 'object') {
+    throw new TypeError('hazard: expected { kind, min, max, dir, power?, periodTicks?, activeTicks? }');
+  }
+  const kinds = ['bouncePad', 'lava', 'tide', 'gust'];
+  if (typeof spec.kind !== 'string' || !kinds.includes(spec.kind)) {
+    throw new RangeError(`hazard: kind must be one of ${kinds.join(', ')}`);
+  }
+  const { min, max } = box(spec.min, spec.max, 'hazard');
+  const dir = vec3(spec.dir, 'hazard.dir');
+  const length = Math.sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+  let unit = { x: 0, y: 0, z: 0 };
+  if (length > 1e-9) {
+    unit = { x: dir.x / length, y: dir.y / length, z: dir.z / length };
+  }
+  const power = spec.power ?? 2;
+  if (typeof power !== 'number' || !Number.isFinite(power) || power <= 0) {
+    throw new RangeError('hazard: power must be a positive finite number');
+  }
+  const periodTicks = spec.periodTicks ?? 0;
+  const activeTicks = spec.activeTicks ?? 0;
+  if (!Number.isInteger(periodTicks) || periodTicks < 0) {
+    throw new RangeError('hazard: periodTicks must be a non-negative integer');
+  }
+  if (!Number.isInteger(activeTicks) || activeTicks < 0) {
+    throw new RangeError('hazard: activeTicks must be a non-negative integer');
+  }
+  if (periodTicks > 0 && activeTicks > periodTicks) {
+    throw new RangeError('hazard: activeTicks cannot exceed periodTicks');
+  }
+  const def = {
+    id: allocateId(builder, 'hazards'),
+    kind: spec.kind,
+    min,
+    max,
+    dir: unit,
+    power,
+    periodTicks,
+    activeTicks,
+  };
+  return store(builder, 'hazards', def);
+}
+
+/**
  * An explosive prop at a point.
  * @param {object} builder
  * @param {{kind?: string, pos: object}} spec
