@@ -90,7 +90,10 @@ function stripComments(source) {
   return out;
 }
 
-/** Masks comments and string/template contents with spaces, leaving code visible. */
+/**
+ * Masks comments and quoted strings with spaces, leaving code visible, while template
+ * contents (including ${...} expressions) stay visible.
+ */
 function stripCommentsAndStrings(source) {
   let out = '';
   let state = 'code';
@@ -102,12 +105,18 @@ function stripCommentsAndStrings(source) {
       else if (ch === '/' && next === '*') { state = 'block'; out += '  '; i++; }
       else if (ch === "'") { state = 'single'; out += ' '; }
       else if (ch === '"') { state = 'double'; out += ' '; }
+      else if (ch === '`') { state = 'template'; out += ch; }
       else out += ch;
     } else if (state === 'line') {
       if (ch === '\n') { state = 'code'; out += ch; } else out += ' ';
     } else if (state === 'block') {
       if (ch === '*' && next === '/') { state = 'code'; out += '  '; i++; }
       else out += ch === '\n' ? '\n' : ' ';
+    } else if (state === 'template') {
+      out += ch;
+      if (ch === '\\') {
+        if (i + 1 < source.length) { out += source[i + 1]; i++; }
+      } else if (ch === '`') state = 'code';
     } else {
       const quote = state === 'single' ? "'" : '"';
       if (ch === '\\') {
@@ -446,6 +455,19 @@ test('scanner self-tests flag aux fields and banned APIs on in-memory sources', 
       .some((violation) => violation.includes('Math.random')),
     'template expressions remain visible to the purity scan',
   );
+  const templateRegressionCases = [
+    "const s = `player's roll ${Math.random()}`;",
+    "const s = `player's turn`;\nconst r = Math.random();",
+    'const s = `say "go`;\nconst r = Math.random();',
+    'const s = `a//b ${Math.random()}`;',
+  ];
+  for (const source of templateRegressionCases) {
+    assert.ok(
+      scanSourceText('src/sim/probe.js', source)
+        .some((violation) => violation.includes('Math.random')),
+      `expected a Math.random violation for ${JSON.stringify(source)}`,
+    );
+  }
   assert.deepEqual(
     scanSourceText('src/sim/probe.js', 'const s = "Math.random()"; const t = \'Math.random()\';'),
     [],
