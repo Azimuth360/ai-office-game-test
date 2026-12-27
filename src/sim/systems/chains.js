@@ -102,11 +102,10 @@ export function tick(ctx) {
     if (chain.ticksLeft === 0) expired.push(chain);
   }
   for (const chain of expired) {
-    const points = SCORE.chainLink * chain.count * chain.multiplier;
-    if (chain.ownerId !== null && chain.count > 1) {
-      const owner = state.players[chain.ownerId] ?? null;
-      if (owner !== null) owner.points += points;
-    }
+    // Nobody is paid for a lone blast or an ownerless chain, and the event says so.
+    const paid = chain.ownerId !== null && chain.count > 1;
+    const points = paid ? SCORE.chainLink * chain.count * chain.multiplier : 0;
+    if (paid) state.players[chain.ownerId].points += points;
     ctx.emit('chain_ended', {
       chainId: chain.id,
       ownerId: chain.ownerId,
