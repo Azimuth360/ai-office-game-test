@@ -22,6 +22,8 @@ export const MAX_MUSIC_VOICES = 20;
 const BUS_FADE_S = 0.03;
 const BUS_SILENCE = 1e-4;
 const BAR_STEPS = 16;
+/** Level of the sting melody. The victory pad is written relative to it. */
+const STING_GAIN = 0.28;
 
 const clampStage = (value) => (Number.isFinite(value) ? Math.max(1, Math.min(3, Math.floor(value))) : 1);
 
@@ -384,7 +386,8 @@ export function createMusic({ ctx = null, output = null } = {}) {
   function scheduleStep(step) {
     if (disposed || !ctx || !pool || !section) return;
     if (step.state === 'defeat' && step.bar >= 2) {
-      scheduler.stop();
+      // stop() would replace a waiting state for good, when a slow frame skipped the bar line it waits for.
+      if (wantedState === 'defeat') scheduler.stop();
       return;
     }
     const state = step.state;
@@ -525,7 +528,7 @@ export function createMusic({ ctx = null, output = null } = {}) {
           name: 'sting',
           midi: note.midi + step.semitones,
           seconds: note.length * step.seconds,
-          gain: 0.28,
+          gain: STING_GAIN,
           allowLong: true,
         });
       }
@@ -546,7 +549,7 @@ export function createMusic({ ctx = null, output = null } = {}) {
         name: 'pad',
         midis,
         seconds: step.seconds * BAR_STEPS,
-        gain: cfg.pad.gain,
+        gain: STING_GAIN * cfg.pad.gain,
         allowLong: true,
       });
     }

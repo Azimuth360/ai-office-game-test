@@ -220,7 +220,7 @@ export const STINGS = deepFreeze({
   defeat: {
     notes: STING_NOTES.defeat,
     bassBars: [0, 1],
-    bassNotes: [43, 41, 40, 38],
+    bassNotes: [43, 41, 39, 36],
     pad: null,
     stopAtBar: 2,
   },
