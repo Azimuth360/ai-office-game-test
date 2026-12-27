@@ -89,6 +89,7 @@ test('two instances with the same seed and states return equal frames', () => {
 
 function runPickup(arena, start, pickup, ticks = 1600) {
   const slots = createSlots(['bot', 'off', 'off', 'off'], 'hard');
+  slots[0].charId = 'fenn'; // the greediest character: the others only walk a shorter way for a pickup
   const sim = createSim({ seed: 5, arena, slots, rules: RULES(), boss: null });
   const state = sim.getState();
   state.players[0].pos = { ...start };

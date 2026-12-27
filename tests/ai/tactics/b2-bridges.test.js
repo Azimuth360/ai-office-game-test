@@ -18,12 +18,10 @@ import {
 const NEUTRAL = Object.freeze({ moveX: 0, moveZ: 0, held: 0, pressed: 0 });
 
 test('warned decks collapse on their countdown and bots leave them alive', () => {
-  const cases = [
-    ['mossgear', 9], ['mossgear', 10],
-    ['tidelock', 7], ['tidelock', 9],
-    ['cinderkettle', 15], ['cinderkettle', 16],
-    ['nullspire', 12],
-  ];
+  // Every deck of the four arenas, found by kind: ids change whenever an arena gets another piece.
+  const cases = ['mossgear', 'tidelock', 'cinderkettle', 'nullspire'].flatMap((arenaId) => getArena(arenaId).solids
+    .filter((s) => s.kind === 'bridge' || s.kind === 'crumble').map((s) => [arenaId, s.id]));
+  assert.ok(cases.length >= 7);
   for (const [arenaId, solidId] of cases) {
     const arena = getArena(arenaId);
     const { nav } = mapsFor(arena);

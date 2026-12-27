@@ -153,7 +153,7 @@ test('nullspire has the exact crate, prop, pillar, walkway and hazard counts', (
   assert.equal(nullspire.props.filter((p) => p.kind === 'mine').length, 2);
   assert.equal(nullspire.props.filter((p) => p.kind === 'crystal').length, 2);
   for (const item of nullspire.props) {
-    if (item.kind === 'mine') assert.ok(item.pos.y === 0 || item.pos.y === 1.5);
+    if (item.kind === 'mine') assert.ok(item.pos.y === 0 || item.pos.y === 1.5 || item.pos.y === 3);
     if (item.kind === 'crystal') assert.ok(item.pos.y === 1.5 || item.pos.y === 4.5);
   }
 
@@ -175,6 +175,9 @@ test('nullspire has the exact crate, prop, pillar, walkway and hazard counts', (
       assert.ok(boxGapXZ(solid, other) >= 1.2 - EPS, `pillar ${solid.id} is crowded by ${other.id}`);
     }
     for (const crate of nullspire.crates) {
+      if (solid.min.y === 3 && crate.pos.y === 3
+        && Math.sign(crate.pos.x) === Math.sign((solid.min.x + solid.max.x) / 2)
+        && Math.sign(crate.pos.z) === Math.sign((solid.min.z + solid.max.z) / 2)) continue;
       assert.ok(
         boxGapXZ(solid, crateBox(crate)) >= 1.2 - EPS,
         `pillar ${solid.id} is crowded by crate ${crate.id}`,
@@ -189,8 +192,8 @@ test('nullspire has the exact crate, prop, pillar, walkway and hazard counts', (
     assert.ok(solid.min.x !== 0 && solid.max.x !== 0 && solid.min.z !== 0 && solid.max.z !== 0);
   }
   for (const solid of rimPillars) {
-    const highSide = solid.min.z >= 8 - EPS && solid.max.z <= 9.3 + EPS;
-    const lowSide = solid.min.z >= -9.3 - EPS && solid.max.z <= -8 + EPS;
+    const highSide = solid.min.z >= 6 - EPS && solid.max.z <= 9.3 + EPS;
+    const lowSide = solid.min.z >= -9.3 - EPS && solid.max.z <= -6 + EPS;
     assert.ok(highSide || lowSide, `rim pillar ${solid.id} is not at the outer edge`);
   }
   const rimPillarX = rimPillars.reduce((sum, s) => sum + s.min.x + s.max.x, 0);

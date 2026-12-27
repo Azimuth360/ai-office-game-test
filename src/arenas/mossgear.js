@@ -28,9 +28,18 @@ function buildMossgear() {
   // Base floor: full 32 x 32 m footprint centred on the origin.
   terrace(b, { min: at(-16, -1, -16), max: at(16, 0, 16) });
 
-  // Level 1.5 m garden terraces: east/west wings and north/south strips.
-  terrace(b, { min: at(6, 0, -4), max: at(12, 1.5, 4) });
-  terrace(b, { min: at(-12, 0, -4), max: at(-6, 1.5, 4) });
+  // Level 1.5 m garden wings. A 1.2 m trench runs through each, so that a pillar falling out of it makes a bridge.
+  for (const side of [1, -1]) {
+    const wing = (x0, x1, z0, z1, top) => terrace(b, {
+      min: at(Math.min(side * x0, side * x1), 0, z0),
+      max: at(Math.max(side * x0, side * x1), top, z1),
+    });
+    wing(6, 7.2, -4, 4, 1.5);
+    wing(7.2, 8, -4, 4, 1.2);
+    wing(8, 12, -4, 4, 1.5);
+  }
+
+  // Level 1.5 m north/south strips.
   terrace(b, { min: at(-9, 0, 6), max: at(9, 1.5, 12) });
   terrace(b, { min: at(-9, 0, -12), max: at(9, 1.5, -6) });
 
@@ -52,11 +61,11 @@ function buildMossgear() {
   });
   CLOSED_DECKS.push(walkwayDeck.id);
 
-  // Four heavy pillars on the outer east/west ring.
-  for (const [x, z] of [[14, 5], [14, -5], [-14, 5], [-14, -5]]) {
+  // Four heavy pillars standing in the wing recesses, ready to fall across the gap.
+  for (const [x, z] of [[7.6, 2.8], [7.6, -2.8], [-7.6, 2.8], [-7.6, -2.8]]) {
     pillar(b, {
-      min: at(x - 0.4, 0, z - 0.4),
-      max: at(x + 0.4, 1.5, z + 0.4),
+      min: at(x - 0.4, 1.2, z - 0.4),
+      max: at(x + 0.4, 4.2, z + 0.4),
       form: 'heavy',
     });
   }
@@ -122,10 +131,8 @@ function buildMossgear() {
   ];
   for (let i = 0; i < lootPlan.length; i++) b.crates[i * 2].loot = lootPlan[i];
 
-  // Three barrels on the overlook, clear of every spawn and blast radius.
-  prop(b, { kind: 'barrel', pos: at(-4.8, 4.5, 13) });
-  prop(b, { kind: 'barrel', pos: at(4.8, 4.5, 13) });
-  prop(b, { kind: 'barrel', pos: at(-4.8, 4.5, 15.2) });
+  // Three barrels in a line south of the bridge, clear of every spawn.
+  for (const x of [-3, 0, 3]) prop(b, { kind: 'barrel', pos: at(x, 0, 3.5) });
 
   return deepFreeze({
     id: 'mossgear',

@@ -78,7 +78,7 @@ function buildTidelock() {
   const quartets = [
     at(10.5, 1.5, 5),
     at(3.5, 1.5, 3),
-    at(3.5, 1.5, 7),
+    at(9.55, 1.5, 3.4),
     at(1.5, 3, 3.5),
     at(14, 0, 6),
     at(5, 0, 13),

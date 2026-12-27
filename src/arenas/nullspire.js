@@ -84,7 +84,7 @@ function buildNullspire() {
     at(10, 0, 11),
     at(9, 1.5, 9),
     at(11.5, 1.5, 8.5),
-    at(14, 3, 6.5),
+    at(13.5, 3, 8.6),
   ];
   for (const start of quartets) {
     const [first] = crateRow(b, { start, count: 1, maxHp: 1, loot: null });
@@ -115,14 +115,14 @@ function buildNullspire() {
   mirror(b, galleryPillar, 'z');
   mirror(b, galleryPillar, 'point');
 
-  // Two heavy pillars at the outer corners of opposite rim halves.
+  // Two heavy pillars on opposite rim halves, set in for the wall set piece.
   const rimPillar = pillar(b, {
-    min: at(15.2, 3, 8.4), max: at(16, 4.5, 9.2), form: 'heavy',
+    min: at(14.3, 3, 6.4), max: at(15.1, 4.5, 7.2), form: 'heavy',
   });
   mirror(b, rimPillar, 'point');
 
-  // Two mines on the 0 m floor and two crystals on the gallery, point-mirrored.
-  const mine = prop(b, { kind: 'mine', pos: at(3.5, 0, 15.4) });
+  // Two mines on the rim beside the walkways and two crystals on the gallery, point-mirrored.
+  const mine = prop(b, { kind: 'mine', pos: at(15, 3, 2) });
   mirror(b, mine, 'point');
   const crystal = prop(b, { kind: 'crystal', pos: at(8, 1.5, 3) });
   mirror(b, crystal, 'point');

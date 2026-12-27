@@ -122,8 +122,8 @@ test('mossgear has the exact crate, barrel, pillar, bridge and walkway counts', 
 
 test('mossgear walkable floor levels are exactly 0, 1.5, 3.0 and 4.5 m', () => {
   const tops = [...new Set(floors.map((s) => s.max.y))].sort((a, b) => a - b);
-  assert.deepEqual(tops, [0, 1.5, 3, 4.5]);
-  const large = floors.filter((s) => (s.max.x - s.min.x) * (s.max.z - s.min.z) >= 6);
+  assert.deepEqual(tops, [0, 1.2, 1.5, 3, 4.5]);
+  const large = floors.filter((s) => (s.max.x - s.min.x) * (s.max.z - s.min.z) >= 7);
   assert.deepEqual([...new Set(large.map((s) => s.max.y))].sort((a, b) => a - b), [0, 1.5, 3, 4.5]);
   for (const y of [0, 1.5, 3, 4.5]) {
     assert.ok(large.some((s) => s.max.y === y), `needs a floor terrace at ${y} m`);

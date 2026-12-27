@@ -78,7 +78,7 @@ function buildCinderkettle() {
   const quartets = [
     at(4, 0, 12.5),
     at(9, 0, 12.5),
-    at(13, 0, 12.5),
+    at(11.5, 1.5, 9.2),
     at(14, 1.5, 2.75),
     at(6.75, 1.5, 8),
   ];
@@ -97,8 +97,8 @@ function buildCinderkettle() {
   ];
   for (let i = 0; i < lootPlan.length; i++) b.crates[i * 2].loot = lootPlan[i];
 
-  // Four barrels on the outer 0 m ring, at least 3.5 m from every spawn.
-  for (const [x, z] of [[6, 12.5], [-6, 12.5], [6, -12.5], [-6, -12.5]]) {
+  // Two barrels on each side of the low bridge, at least 3.5 m from every spawn.
+  for (const [x, z] of [[7.5, 0], [10.5, 0], [-7.5, 0], [-10.5, 0]]) {
     prop(b, { kind: 'barrel', pos: at(x, 0, z) });
   }
 
