@@ -11,10 +11,18 @@ import {
   createTideLineGeometry, createTideWaterGeometry,
 } from '../../art/props.js';
 import { createChevronGeometry } from '../../art/cover.js';
+import {
+  colored, coloredMaterial, flatDisc, flatRing, mergeColored,
+} from '../../art/bosses/kit.js';
 import { listOf, unit, viewResources } from './common.js';
 
 const CONVEYOR_CAPACITY = 512;
 const GUST_CAPACITY = 512;
+const DROP_MARKER_CAPACITY = 24;
+const DROP_MARKER_Y = 0.03;
+const DROP_MARKER_DISC_RADIUS = 0.45;
+const DROP_MARKER_OUTER_RADIUS = 1.6;
+const DROP_MARKER_RIM_INNER = 0.36;
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
 
@@ -49,6 +57,12 @@ export function createHazardsView(ctx) {
   let unitBox = null;
   let conveyorChevrons = null;
   let gustStreaks = null;
+  let dropMarkerBatch = null;
+  let dropMarkerRingBatch = null;
+  const dropMarkers = [];
+  let dropMarkerSerial = 0;
+  let seenDropEvents = new WeakSet();
+  let lastMarkerTick = null;
 
   const dummy = new THREE.Object3D();
   const scratchQuat = new THREE.Quaternion();
@@ -78,6 +92,12 @@ export function createHazardsView(ctx) {
     unitBox = null;
     conveyorChevrons = null;
     gustStreaks = null;
+    dropMarkerBatch = null;
+    dropMarkerRingBatch = null;
+    dropMarkers.length = 0;
+    dropMarkerSerial = 0;
+    seenDropEvents = new WeakSet();
+    lastMarkerTick = null;
     tideLineGeometries = new Map();
   }
 
@@ -97,6 +117,139 @@ export function createHazardsView(ctx) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     stage.add(mesh);
     return mesh;
+  }
+
+  function makeDropMarkerGeometry() {
+    const parts = [
+      colored(flatDisc(DROP_MARKER_RIM_INNER, 32), '#151515'),
+      colored(flatRing(DROP_MARKER_RIM_INNER, DROP_MARKER_DISC_RADIUS, 32), '#FFF3B0'),
+    ];
+    return mergeColored(parts, 'hazard:dropMarker', { part: 'dropMarkerDisc' });
+  }
+
+  function makeDropMarkerRingGeometry() {
+    const inner = DROP_MARKER_OUTER_RADIUS * 0.95;
+    return mergeColored(
+      [colored(flatRing(inner, DROP_MARKER_OUTER_RADIUS, 48), '#FFF3B0')],
+      'hazard:dropMarkerRing',
+      { part: 'dropMarkerRing' },
+    );
+  }
+
+  function buildDropMarkerPool() {
+    const discGeometry = ownGeometry(makeDropMarkerGeometry());
+    const ringGeometry = ownGeometry(makeDropMarkerRingGeometry());
+    const markerMaterial = ownMaterial(coloredMaterial({
+      name: 'hazard:dropMarker',
+      basic: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      userData: { type: 'hazardDropMarkerMaterial', part: 'dropMarker' },
+    }));
+    dropMarkerBatch = buildBatch(
+      discGeometry, markerMaterial, DROP_MARKER_CAPACITY,
+      'hazards:dropMarkers',
+      {
+        type: 'dropMarker', layer: 'hazards', part: 'dropMarkerDisc', kind: 'dropMarker',
+      },
+    );
+    dropMarkerRingBatch = buildBatch(
+      ringGeometry, markerMaterial, DROP_MARKER_CAPACITY,
+      'hazards:dropMarkerRings',
+      {
+        type: 'dropMarker', layer: 'hazards', part: 'dropMarkerRing', kind: 'dropMarker',
+      },
+    );
+    for (let i = 0; i < DROP_MARKER_CAPACITY; i++) {
+      dropMarkers.push({
+        active: false, seq: 0, x: 0, y: 0, z: 0, ticks: 0, startTick: 0,
+      });
+    }
+  }
+
+  function clearDropMarkers() {
+    for (const marker of dropMarkers) marker.active = false;
+    if (dropMarkerBatch) {
+      dropMarkerBatch.count = 0;
+      dropMarkerBatch.visible = false;
+    }
+    if (dropMarkerRingBatch) {
+      dropMarkerRingBatch.count = 0;
+      dropMarkerRingBatch.visible = false;
+    }
+  }
+
+  function addDropMarker(event, rawTick) {
+    const pos = event?.pos && typeof event.pos === 'object' ? event.pos : null;
+    const x = Number.isFinite(pos?.x) ? pos.x : 0;
+    const y = Number.isFinite(pos?.y) ? pos.y : 0;
+    const z = Number.isFinite(pos?.z) ? pos.z : 0;
+    const ticks = Number.isFinite(event?.ticks) ? Math.max(0, Math.floor(event.ticks)) : 0;
+    const startTick = Number.isFinite(event?.tick) ? Math.floor(event.tick) : rawTick;
+    let record = dropMarkers.find((marker) => !marker.active);
+    if (!record && dropMarkers.length > 0) {
+      record = dropMarkers[0];
+      for (const marker of dropMarkers) {
+        if (marker.seq < record.seq) record = marker;
+      }
+    }
+    if (!record) return;
+    dropMarkerSerial += 1;
+    record.active = true;
+    record.seq = dropMarkerSerial;
+    record.x = x;
+    record.y = y;
+    record.z = z;
+    record.ticks = ticks;
+    record.startTick = startTick;
+  }
+
+  function updateDropMarkers(rawTick, events) {
+    if (!dropMarkerBatch || !dropMarkerRingBatch) return;
+    if (lastMarkerTick !== null && rawTick < lastMarkerTick) {
+      clearDropMarkers();
+      seenDropEvents = new WeakSet();
+    }
+    lastMarkerTick = rawTick;
+    for (const event of events) {
+      if (!event || event.type !== 'drop_warned') continue;
+      if (seenDropEvents.has(event)) continue;
+      seenDropEvents.add(event);
+      addDropMarker(event, rawTick);
+    }
+    dropMarkerBatch.count = 0;
+    dropMarkerRingBatch.count = 0;
+    for (const marker of dropMarkers) {
+      if (!marker.active) continue;
+      const elapsed = rawTick - marker.startTick;
+      if (elapsed >= marker.ticks) {
+        marker.active = false;
+        continue;
+      }
+      const progress = marker.ticks > 0
+        ? Math.min(1, Math.max(0, elapsed / marker.ticks)) : 1;
+      dummy.position.set(marker.x, marker.y + DROP_MARKER_Y, marker.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.quaternion.set(0, 0, 0, 1);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      dropMarkerBatch.setMatrixAt(dropMarkerBatch.count, dummy.matrix);
+      dropMarkerBatch.count += 1;
+      const radius = reducedMotion
+        ? DROP_MARKER_OUTER_RADIUS
+        : DROP_MARKER_OUTER_RADIUS
+          + (DROP_MARKER_DISC_RADIUS - DROP_MARKER_OUTER_RADIUS) * progress;
+      const scale = radius / DROP_MARKER_OUTER_RADIUS;
+      dummy.scale.set(scale, 1, scale);
+      dummy.updateMatrix();
+      dropMarkerRingBatch.setMatrixAt(dropMarkerRingBatch.count, dummy.matrix);
+      dropMarkerRingBatch.count += 1;
+    }
+    dropMarkerBatch.visible = dropMarkerBatch.count > 0;
+    dropMarkerRingBatch.visible = dropMarkerRingBatch.count > 0;
+    if (dropMarkerBatch.count > 0) dropMarkerBatch.instanceMatrix.needsUpdate = true;
+    if (dropMarkerRingBatch.count > 0) dropMarkerRingBatch.instanceMatrix.needsUpdate = true;
   }
 
   function tideLineGeometryFor(width, depth) {
@@ -263,6 +416,7 @@ export function createHazardsView(ctx) {
         type: 'hazardPattern', layer: 'hazards', part: 'gustStreaks', kind: 'gust',
       },
     );
+    buildDropMarkerPool();
 
     const hazards = listOf(arena.hazards);
     for (let i = 0; i < hazards.length; i++) buildHazard(hazards[i], i);
@@ -409,6 +563,8 @@ export function createHazardsView(ctx) {
       else if (entry.kind === 'tide') updateTide(entry, rawTick);
       else if (entry.kind === 'gust') updateGust(entry, timeSec);
     }
+
+    updateDropMarkers(rawTick, Array.isArray(frame.events) ? frame.events : []);
 
     for (const [batch, count] of [
       [conveyorChevrons, conveyorChevrons ? conveyorChevrons.count : 0],

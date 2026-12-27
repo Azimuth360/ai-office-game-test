@@ -2,7 +2,7 @@
 // a separate cosmetic pool for one-off shards and dust. Every stage reads from
 // curr state and differs in shape/pattern, not only colour.
 import * as THREE from 'three';
-import { COVER, DEBRIS, PROPS } from '../../contracts/constants.js';
+import { COVER, DEBRIS, MAX_PROPS, PROPS } from '../../contracts/constants.js';
 import { solidBoxAt } from '../../contracts/types.js';
 import { createFractureLibrary } from '../../art/fracture.js';
 import {
@@ -30,6 +30,10 @@ const HEAVY_BAND_CAPACITY = 128;
 const WARNING_CHEVRON_CAPACITY = 512;
 const TOPPLE_OUTLINE_CAPACITY = 64;
 const ASKEW = (Math.PI / 180) * COVER_LOOK.askewDegrees;
+const DYNAMIC_PROP_MESH_LIMIT = 8;
+const PROP_KIND_INDEX = Object.freeze(
+  Object.fromEntries(Object.keys(PROPS).map((kind, index) => [kind, index])),
+);
 
 function sizeKey(size) {
   return `${size.x},${size.y},${size.z}`;
@@ -62,6 +66,12 @@ export function createDestructionView(ctx) {
   /** @type {Map<number, object>} */
   const props = new Map();
   /** @type {Map<number, object>} */
+  const dynamicPropsById = new Map();
+  const dynamicProps = [];
+  let propBatches = {};
+  let propBatchPoolSize = 0;
+  let propRingGeometryId = 0;
+  /** @type {Map<number, object>} */
   const solids = new Map();
   const debrisPool = [];
   const cosmeticPool = [];
@@ -86,6 +96,11 @@ export function createDestructionView(ctx) {
   let toppleOutlineMaterial = null;
   let dustMaterial = null;
   let propTriggerMaterial = null;
+  let propPoolGroup = null;
+  let propGeometriesRef = null;
+  let propMaterialsRef = null;
+  let propRingGeometryRef = null;
+  let propRingBatch = null;
   let notchedCrateGeometry = null;
   let crateTexture = null;
   let primedMaterials = [];
@@ -130,12 +145,25 @@ export function createDestructionView(ctx) {
   }
 
   function releaseAll() {
+    for (const batch of Object.values(propBatches)) {
+      if (batch && typeof batch.dispose === 'function') batch.dispose();
+    }
     library.dispose();
     releaseOwned();
     res.releaseObject(root);
     root.clear();
     crates.clear();
     props.clear();
+    dynamicPropsById.clear();
+    dynamicProps.length = 0;
+    propBatches = {};
+    propBatchPoolSize = 0;
+    propRingGeometryId = 0;
+    propPoolGroup = null;
+    propGeometriesRef = null;
+    propMaterialsRef = null;
+    propRingGeometryRef = null;
+    propRingBatch = null;
     solids.clear();
     debrisPool.length = 0;
     cosmeticPool.length = 0;
@@ -335,6 +363,211 @@ export function createDestructionView(ctx) {
     }
   }
 
+  function configureDynamicProp(entry, prop, px, py, pz) {
+    const kind = PROPS[prop.kind] ? prop.kind : 'barrel';
+    const spec = PROPS[kind];
+    entry.kind = kind;
+    entry.spec = spec;
+    const pair = propMaterialsRef?.[kind];
+    entry.armedMaterial = pair?.armed ?? null;
+    entry.primedMaterial = pair?.primed ?? null;
+    const proxy = entry.proxy;
+    const geometry = propGeometriesRef?.[kind] ?? proxy.geometry;
+    if (proxy.geometry !== geometry) proxy.geometry = geometry;
+    proxy.name = `prop:${prop.id}`;
+    proxy.castShadow = true;
+    proxy.receiveShadow = false;
+    const status = prop.status ?? 'armed';
+    const visible = status !== 'spent';
+    proxy.visible = visible;
+    const scale = status === 'primed' ? PROP_STATUS_SCALE : 1;
+    proxy.scale.setScalar(scale);
+    proxy.position.set(px, py + spec.height / 2, pz);
+    const material = status === 'primed' ? entry.primedMaterial : entry.armedMaterial;
+    if (material && proxy.material !== material) proxy.material = material;
+    proxy.userData.id = prop.id;
+    proxy.userData.propId = prop.id;
+    proxy.userData.kind = kind;
+    proxy.userData.status = status;
+    proxy.userData.visible = visible;
+    proxy.userData.height = spec.height;
+    proxy.userData.primed = status === 'primed';
+
+    const ring = entry.ringProxy;
+    if (kind === 'mine') {
+      ring.name = `propTriggerRing:${prop.id}`;
+      ring.visible = visible && status === 'primed';
+      ring.position.set(px, py + 0.025, pz);
+      ring.userData.id = prop.id;
+      ring.userData.propId = prop.id;
+      ring.userData.kind = 'mine';
+      ring.userData.status = status;
+      ring.userData.visible = ring.visible;
+      ring.userData.triggerRadius = spec.triggerRadius;
+    } else {
+      ring.name = `propTriggerRing:disabled:${entry.slot}`;
+      ring.visible = false;
+      ring.userData.id = 0;
+      ring.userData.propId = 0;
+      ring.userData.status = status;
+      ring.userData.visible = false;
+    }
+    return { kind, status, visible, scale, material, height: spec.height };
+  }
+
+  function makeColoredBatchGeometry(geometry, color) {
+    const base = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+    const count = base.getAttribute('position').count;
+    const colors = new Float32Array(count * 3);
+    const tint = new THREE.Color(color);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = tint.r;
+      colors[i * 3 + 1] = tint.g;
+      colors[i * 3 + 2] = tint.b;
+    }
+    base.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    return ownGeometry(base);
+  }
+
+  function buildDynamicPropPool(count) {
+    propPoolGroup = new THREE.Group();
+    propPoolGroup.name = 'destruction:propPool';
+    propPoolGroup.visible = false;
+    root.add(propPoolGroup);
+    if (count <= 0) return;
+    for (let slot = 0; slot < count; slot++) {
+      const proxy = new THREE.Mesh(propGeometriesRef.barrel, propMaterialsRef.barrel.armed);
+      proxy.name = `prop:pool-${slot}`;
+      proxy.visible = false;
+      proxy.castShadow = true;
+      proxy.receiveShadow = false;
+      proxy.userData = {
+        type: 'prop', layer: 'destruction', part: 'prop', id: 0, propId: 0,
+        kind: 'barrel', status: 'armed', visible: false, height: PROPS.barrel.height,
+        primed: false,
+      };
+      propPoolGroup.add(proxy);
+      const ringProxy = new THREE.Mesh(
+        propRingGeometryRef,
+        propTriggerMaterial,
+      );
+      ringProxy.name = `propTriggerRing:disabled:${slot}`;
+      ringProxy.visible = false;
+      ringProxy.castShadow = false;
+      ringProxy.receiveShadow = false;
+      ringProxy.userData = {
+        type: 'propRing', layer: 'destruction', part: 'propRing', id: 0, propId: 0,
+        kind: 'mine', status: 'armed', visible: false, triggerRadius: PROPS.mine.triggerRadius,
+      };
+      propPoolGroup.add(ringProxy);
+      dynamicProps.push({
+        slot, proxy, ringProxy, id: null, kind: 'barrel', spec: PROPS.barrel,
+        armedMaterial: propMaterialsRef.barrel.armed,
+        primedMaterial: propMaterialsRef.barrel.primed,
+        renderVisible: false, renderStatus: 'armed', renderKind: 'barrel',
+        renderPx: 0, renderPy: 0, renderPz: 0, renderScale: 1, renderHeight: PROPS.barrel.height,
+      });
+    }
+    const batchArmedMaterial = ownMaterial(new THREE.MeshStandardMaterial({
+      color: '#FFFFFF', vertexColors: true, roughness: 0.5, metalness: 0.34,
+    }));
+    batchArmedMaterial.name = 'destruction:propBatch:armed';
+    batchArmedMaterial.userData = { part: 'propBatch', status: 'armed' };
+    const batchPrimedMaterial = ownMaterial(new THREE.MeshStandardMaterial({
+      color: '#FFFFFF', vertexColors: true, roughness: 0.34, metalness: 0.3,
+      emissive: '#FF8A2B', emissiveIntensity: 1.2, transparent: true, opacity: 0.96,
+    }));
+    batchPrimedMaterial.name = 'destruction:propBatch:primed';
+    batchPrimedMaterial.userData = {
+      part: 'propBatch', status: 'primed',
+      baseEmissive: Number.isFinite(batchPrimedMaterial.emissiveIntensity)
+        ? batchPrimedMaterial.emissiveIntensity : 1,
+    };
+    primedMaterials.push(batchPrimedMaterial);
+    const kindGeometries = {};
+    let armVertices = 0;
+    let armIndices = 0;
+    for (const kind of Object.keys(PROPS)) {
+      const armedGeometry = makeColoredBatchGeometry(
+        propGeometriesRef[kind], propMaterialsRef[kind].armed.color,
+      );
+      const primedGeometry = makeColoredBatchGeometry(
+        propGeometriesRef[kind], propMaterialsRef[kind].primed.color,
+      );
+      kindGeometries[kind] = { armed: armedGeometry, primed: primedGeometry };
+      const armedCount = armedGeometry.getAttribute('position').count;
+      const primedCount = primedGeometry.getAttribute('position').count;
+      armVertices += armedCount;
+      armIndices += armedCount;
+    }
+    const ringBatchGeometry = makeColoredBatchGeometry(
+      propRingGeometryRef, propTriggerMaterial.color,
+    );
+    const ringBatchCount = ringBatchGeometry.getAttribute('position').count;
+    let primedVertices = 0;
+    let primedIndices = 0;
+    for (const kind of Object.keys(PROPS)) {
+      const geom = kindGeometries[kind].primed;
+      const count = geom.getAttribute('position').count;
+      primedVertices += count;
+      primedIndices += count;
+    }
+    primedVertices += ringBatchCount;
+    primedIndices += ringBatchCount;
+    const makeBatch = (status, instances, vertices, indices, material) => {
+      const batch = new THREE.BatchedMesh(
+        Math.max(1, instances), Math.max(1, vertices), Math.max(1, indices), material,
+      );
+      batch.name = `destruction:props:${status}`;
+      batch.visible = false;
+      batch.castShadow = true;
+      batch.receiveShadow = false;
+      batch.frustumCulled = false;
+      batch.userData = {
+        type: 'propBatch', layer: 'destruction', part: 'propBatch', status,
+      };
+      root.add(batch);
+      return batch;
+    };
+    const armedBatch = makeBatch('armed', count, armVertices, armIndices, batchArmedMaterial);
+    const primedBatch = makeBatch(
+      'primed', count * 2, primedVertices, primedIndices, batchPrimedMaterial,
+    );
+    for (const kind of Object.keys(PROPS)) {
+      armedBatch.addGeometry(kindGeometries[kind].armed);
+      primedBatch.addGeometry(kindGeometries[kind].primed);
+    }
+    primedBatch.addGeometry(ringBatchGeometry);
+    for (let slot = 0; slot < count; slot++) {
+      const armedId = armedBatch.addInstance(0);
+      armedBatch.setVisibleAt(armedId, false);
+      const primedId = primedBatch.addInstance(0);
+      primedBatch.setVisibleAt(primedId, false);
+      const ringId = primedBatch.addInstance(0);
+      primedBatch.setVisibleAt(ringId, false);
+    }
+    propBatches.armed = armedBatch;
+    propBatches.primed = primedBatch;
+    propRingGeometryId = Object.keys(PROPS).length;
+    propBatchPoolSize = count;
+  }
+
+  function resetDynamicProps() {
+    for (const entry of dynamicProps) {
+      entry.id = null;
+      entry.proxy.visible = false;
+      entry.ringProxy.visible = false;
+    }
+    dynamicPropsById.clear();
+  }
+
+  function releaseDynamicProp(entry) {
+    if (entry.id !== null) dynamicPropsById.delete(entry.id);
+    entry.id = null;
+    entry.proxy.visible = false;
+    entry.ringProxy.visible = false;
+  }
+
   function load(arena, theme) {
     if (disposed) return;
     releaseAll();
@@ -367,6 +600,8 @@ export function createDestructionView(ctx) {
       propGeometries[kind] = ownGeometry(createPropGeometry(kind));
     }
     const triggerRingGeometry = ownGeometry(createPropTriggerRingGeometry());
+    propGeometriesRef = propGeometries;
+    propRingGeometryRef = triggerRingGeometry;
 
     crateTexture = textures?.get
       ? textures.get('crate', { color: '#C97A40', size: 64, draw: drawCrate })
@@ -481,6 +716,7 @@ export function createDestructionView(ctx) {
       primedMaterials.push(pair.primed);
       propMaterials[kind] = pair;
     }
+    propMaterialsRef = propMaterials;
 
     // One shard set per debris kind and three seeds per crate/solid size.
     debrisSets = buildDebrisSets(library);
@@ -552,6 +788,8 @@ export function createDestructionView(ctx) {
         primedMaterial: propMaterials[kind].primed,
       });
     }
+
+    buildDynamicPropPool(Math.max(0, MAX_PROPS - (arena.props?.length ?? 0)));
 
     // Destructible solids.
     for (const def of arena.solids ?? []) {
@@ -753,41 +991,152 @@ export function createDestructionView(ctx) {
     }
   }
 
-  function updateProps(prev, curr, alpha, timeSec) {
-    const states = interpolateList(listOf(prev?.props), listOf(curr?.props), alpha);
+  function updateProps(prev, curr, alpha, timeSec, resetDynamic = false) {
+    if (resetDynamic) resetDynamicProps();
+    const prevList = resetDynamic ? [] : listOf(prev?.props);
+    const states = interpolateList(prevList, listOf(curr?.props), alpha);
+    const seenStatic = new Set();
+    const seenDynamic = new Set();
+    let dynamicVisibleCount = 0;
+
     for (const state of states) {
       if (!state || state.id === undefined) continue;
-      const entry = props.get(state.id);
-      if (!entry) continue;
       const status = state.status ?? 'armed';
-      const pos = state.pos ?? entry.def.pos;
+      const staticEntry = props.get(state.id);
+      if (staticEntry) {
+        seenStatic.add(state.id);
+        const pos = state.pos ?? staticEntry.def.pos;
+        const px = Number.isFinite(pos?.x) ? pos.x : 0;
+        const py = Number.isFinite(pos?.y) ? pos.y : 0;
+        const pz = Number.isFinite(pos?.z) ? pos.z : 0;
+        const visible = status !== 'spent';
+        staticEntry.mesh.visible = visible;
+        staticEntry.mesh.userData.status = status;
+        staticEntry.mesh.userData.visible = visible;
+        staticEntry.mesh.userData.primed = status === 'primed';
+        staticEntry.mesh.userData.kind = staticEntry.kind;
+        if (visible) {
+          const scale = status === 'primed' ? PROP_STATUS_SCALE : 1;
+          staticEntry.mesh.scale.setScalar(scale);
+          staticEntry.mesh.position.set(px, py + staticEntry.spec.height / 2, pz);
+          const material = status === 'primed'
+            ? staticEntry.primedMaterial
+            : staticEntry.armedMaterial;
+          if (material && staticEntry.mesh.material !== material) staticEntry.mesh.material = material;
+          if (staticEntry.ring) {
+            staticEntry.ring.visible = status === 'primed';
+            staticEntry.ring.position.set(px, py + 0.025, pz);
+            staticEntry.ring.userData.status = status;
+            staticEntry.ring.userData.visible = staticEntry.ring.visible;
+          }
+        } else if (staticEntry.ring) {
+          staticEntry.ring.visible = false;
+          staticEntry.ring.userData.status = status;
+          staticEntry.ring.userData.visible = false;
+        }
+        continue;
+      }
+
+      let entry = dynamicPropsById.get(state.id);
+      if (!entry) {
+        entry = dynamicProps.find((candidate) => candidate.id === null);
+        if (!entry) continue;
+        entry.id = state.id;
+        dynamicPropsById.set(state.id, entry);
+      }
+      seenDynamic.add(state.id);
+      const pos = state.pos ?? { x: 0, y: 0, z: 0 };
       const px = Number.isFinite(pos?.x) ? pos.x : 0;
       const py = Number.isFinite(pos?.y) ? pos.y : 0;
       const pz = Number.isFinite(pos?.z) ? pos.z : 0;
-      const visible = status !== 'spent';
-      entry.mesh.visible = visible;
-      entry.mesh.userData.status = status;
-      entry.mesh.userData.visible = visible;
-      entry.mesh.userData.primed = status === 'primed';
-      entry.mesh.userData.kind = entry.kind;
-      if (visible) {
-        const scale = status === 'primed' ? PROP_STATUS_SCALE : 1;
-        entry.mesh.scale.setScalar(scale);
-        entry.mesh.position.set(px, py + entry.spec.height / 2, pz);
-        const material = status === 'primed'
-          ? entry.primedMaterial
-          : entry.armedMaterial;
-        if (material && entry.mesh.material !== material) entry.mesh.material = material;
-        if (entry.ring) {
-          entry.ring.visible = status === 'primed';
-          entry.ring.position.set(px, py + 0.025, pz);
-          entry.ring.userData.status = status;
-          entry.ring.userData.visible = entry.ring.visible;
-        }
-      } else if (entry.ring) {
+      const info = configureDynamicProp(entry, state, px, py, pz);
+      entry.renderVisible = info.visible;
+      entry.renderStatus = info.status === 'primed' ? 'primed' : 'armed';
+      entry.renderKind = info.kind;
+      entry.renderPx = px;
+      entry.renderPy = py;
+      entry.renderPz = pz;
+      entry.renderScale = info.scale;
+      entry.renderHeight = info.height;
+      if (info.visible) {
+        dynamicVisibleCount += 1;
+      }
+    }
+
+    for (const [id, entry] of props) {
+      if (seenStatic.has(id)) continue;
+      entry.mesh.visible = false;
+      entry.mesh.userData.visible = false;
+      if (entry.ring) {
         entry.ring.visible = false;
-        entry.ring.userData.status = status;
         entry.ring.userData.visible = false;
+      }
+    }
+    for (const entry of dynamicProps) {
+      if (entry.id !== null && !seenDynamic.has(entry.id)) releaseDynamicProp(entry);
+    }
+
+    const individual = dynamicVisibleCount <= DYNAMIC_PROP_MESH_LIMIT;
+    if (propPoolGroup) propPoolGroup.visible = individual && dynamicVisibleCount > 0;
+    const armedBatch = propBatches.armed;
+    const primedBatch = propBatches.primed;
+    if (armedBatch && primedBatch && propBatchPoolSize > 0) {
+      if (individual) {
+        armedBatch.visible = false;
+        primedBatch.visible = false;
+        armedBatch.count = 0;
+        primedBatch.count = 0;
+      } else {
+        for (let slot = 0; slot < propBatchPoolSize; slot++) {
+          armedBatch.setVisibleAt(slot, false);
+          primedBatch.setVisibleAt(slot, false);
+          primedBatch.setVisibleAt(propBatchPoolSize + slot, false);
+        }
+        let armedActive = 0;
+        let primedActive = 0;
+        for (const entry of dynamicProps) {
+          if (!entry.renderVisible || entry.id === null) continue;
+          const kindId = PROP_KIND_INDEX[entry.renderKind] ?? 0;
+          if (entry.renderStatus === 'armed') {
+            const instanceId = entry.slot;
+            armedBatch.setGeometryIdAt(instanceId, kindId);
+            dummy.position.set(
+              entry.renderPx, entry.renderPy + entry.renderHeight / 2, entry.renderPz,
+            );
+            dummy.quaternion.set(0, 0, 0, 1);
+            dummy.scale.setScalar(entry.renderScale);
+            dummy.updateMatrix();
+            armedBatch.setMatrixAt(instanceId, dummy.matrix);
+            armedBatch.setVisibleAt(instanceId, true);
+            armedActive += 1;
+          } else {
+            const instanceId = entry.slot;
+            primedBatch.setGeometryIdAt(instanceId, kindId);
+            dummy.position.set(
+              entry.renderPx, entry.renderPy + entry.renderHeight / 2, entry.renderPz,
+            );
+            dummy.quaternion.set(0, 0, 0, 1);
+            dummy.scale.setScalar(entry.renderScale);
+            dummy.updateMatrix();
+            primedBatch.setMatrixAt(instanceId, dummy.matrix);
+            primedBatch.setVisibleAt(instanceId, true);
+            if (entry.renderKind === 'mine') {
+              const ringId = propBatchPoolSize + entry.slot;
+              primedBatch.setGeometryIdAt(ringId, propRingGeometryId);
+              dummy.position.set(entry.renderPx, entry.renderPy + 0.025, entry.renderPz);
+              dummy.quaternion.set(0, 0, 0, 1);
+              dummy.scale.set(1, 1, 1);
+              dummy.updateMatrix();
+              primedBatch.setMatrixAt(ringId, dummy.matrix);
+              primedBatch.setVisibleAt(ringId, true);
+            }
+            primedActive += 1;
+          }
+        }
+        armedBatch.count = armedActive;
+        primedBatch.count = primedActive;
+        armedBatch.visible = armedActive > 0;
+        primedBatch.visible = primedActive > 0;
       }
     }
     // Primed materials flash together unless reduced motion freezes them.
@@ -1057,14 +1406,15 @@ export function createDestructionView(ctx) {
     const tick = Number.isFinite(curr?.tick) ? curr.tick : 0;
     const timeSec = (tick + alpha) / 60;
 
-    if (lastUpdateTick !== null && tick < lastUpdateTick) {
+    const lowerTick = lastUpdateTick !== null && tick < lastUpdateTick;
+    if (lowerTick) {
       for (const entry of crates.values()) entry.lastSpawnTick = null;
       for (const entry of solids.values()) entry.lastSpawnTick = null;
     }
     lastUpdateTick = tick;
 
     updateCrates(prev, curr, alpha, tick);
-    updateProps(prev, curr, alpha, timeSec);
+    updateProps(prev, curr, alpha, timeSec, lowerTick);
     updateSolids(prev, curr, alpha, timeSec, tick);
     updateDebris(prev, curr, alpha);
     updateCosmetic(dtMs);

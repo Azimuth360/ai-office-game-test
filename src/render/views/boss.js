@@ -70,10 +70,12 @@ export function createBossView(ctx) {
   let disposed = false;
   let built = false;
   let arenaId = 'graybox';
+  let arenaDef = null;
   let attachedModel = null;
   let attachedTelegraphs = false;
   let activeModel = null;
   let hitFlash = 0;
+  let telegraphGroundKey = null;
 
   /** @type {Map<string, object>} */
   const models = new Map();
@@ -136,6 +138,7 @@ export function createBossView(ctx) {
   function detachTelegraphs() {
     if (telegraphs && telegraphs.root.parent === root) root.remove(telegraphs.root);
     attachedTelegraphs = false;
+    telegraphGroundKey = null;
     if (telegraphs) {
       for (const entry of Object.values(telegraphs.attacks ?? {})) {
         resetTelegraphEntry(entry);
@@ -163,6 +166,7 @@ export function createBossView(ctx) {
       entry.mesh.scale.set(1, 1, 1);
       entry.mesh.rotation.y = 0;
     }
+    if (entry.ring) entry.ring.rotation.y = 0;
   }
 
   function hideShadow() {
@@ -284,10 +288,14 @@ export function createBossView(ctx) {
         sz = 1 + 0.06 * progress;
         sx = 0.99;
       } else if (attack === 'spin') {
-        ry = progress * (still ? 0.55 : 0.85);
-        rz = 0.045 * progress;
-        sx = 1 + 0.04 * progress;
-        sz = 1 + 0.04 * progress;
+        if (still) {
+          ry = 0;
+        } else {
+          ry = progress * 0.85;
+          rz = 0.045 * progress;
+          sx = 1 + 0.04 * progress;
+          sz = 1 + 0.04 * progress;
+        }
       } else {
         rx = -0.08 * progress;
       }
@@ -304,10 +312,14 @@ export function createBossView(ctx) {
         sz = 1.03 + 0.07 * hit;
         sx = 1 - 0.02 * hit;
       } else if (attack === 'spin') {
-        ry = 0.45 + 0.9 * hit;
-        rz = -0.07 - 0.03 * hit;
-        sx = 1 + 0.04 * hit;
-        sz = 1 + 0.04 * hit;
+        if (still) {
+          ry = 0;
+        } else {
+          ry = 0.85 + 0.9 * hit;
+          rz = -0.07 - 0.03 * hit;
+          sx = 1 + 0.04 * hit;
+          sz = 1 + 0.04 * hit;
+        }
       } else {
         rx = 0.06 + 0.08 * hit;
         sy = 1 - 0.04 * hit;
@@ -346,29 +358,55 @@ export function createBossView(ctx) {
    * @param {string} phase
    * @param {'slam'|'waxSpit'|'spin'|null} attack
    * @param {number} phaseTicks
+   * @param {object|null} state
    */
-  function updateTelegraphs(boss, pos, phase, attack, phaseTicks) {
+  function updateTelegraphs(boss, pos, phase, attack, phaseTicks, state) {
     if (!telegraphs) return;
     for (const entry of Object.values(telegraphs.attacks)) {
       resetTelegraphEntry(entry);
     }
-    if (phase !== 'telegraph' && phase !== 'attack') return;
-    if (!attack) return;
+    if (phase !== 'telegraph' && phase !== 'attack') {
+      telegraphGroundKey = null;
+      return;
+    }
+    if (!attack) {
+      telegraphGroundKey = null;
+      return;
+    }
     const entry = telegraphs.attacks[attack];
     if (!entry) return;
 
     if (attack === 'waxSpit') {
       const target = boss.targetPos;
-      if (!target || typeof target !== 'object') return;
+      if (!target || typeof target !== 'object') {
+        telegraphGroundKey = null;
+        return;
+      }
       const tx = coord(target.x, pos.x);
-      const ty = coord(target.y, pos.y);
       const tz = coord(target.z, pos.z);
-      entry.group.position.set(tx, ty + TELEGRAPH_LIFT, tz);
+      entry.group.position.set(tx, pos.y + TELEGRAPH_LIFT, tz);
     } else {
       entry.group.position.set(pos.x, pos.y + TELEGRAPH_LIFT, pos.z);
     }
     entry.group.visible = true;
     entry.group.traverse((node) => { if (node.isMesh) node.visible = true; });
+
+    const target = boss.targetPos;
+    const centerX = attack === 'waxSpit' ? coord(target?.x, pos.x) : pos.x;
+    const centerZ = attack === 'waxSpit' ? coord(target?.z, pos.z) : pos.z;
+    const groundKey = `${attack}|${centerX}|${centerZ}|${pos.y}`;
+    if (groundKey !== telegraphGroundKey) {
+      telegraphGroundKey = groundKey;
+      if (typeof telegraphs.setGround === 'function') {
+        telegraphs.setGround(attack, {
+          arena: arenaDef,
+          state,
+          centerX,
+          centerZ,
+          bossY: pos.y,
+        });
+      }
+    }
 
     const ticks = BOSS.telegraphTicks[attack] ?? 1;
     const progress = phase === 'attack' ? 1 : clamp01(phaseTicks / Math.max(1, ticks));
@@ -400,8 +438,17 @@ export function createBossView(ctx) {
     } else if (attack === 'spin') {
       if (entry.mesh) {
         entry.mesh.scale.set(1, 1, 1);
-        const turn = reducedMotion ? 0 : (phaseTicks / 60) * (phase === 'attack' ? 2.5 : 1.7);
+        const baseTurn = (ticks / 60) * 1.7;
+        const turn = reducedMotion
+          ? 0
+          : (phase === 'attack'
+            ? baseTurn + (phaseTicks / 60) * 2.5
+            : (phaseTicks / 60) * 1.7);
         entry.mesh.rotation.y = Number.isFinite(turn) ? turn : 0;
+      }
+      if (entry.ring) {
+        const parentTurn = Number.isFinite(entry.mesh?.rotation?.y) ? entry.mesh.rotation.y : 0;
+        entry.ring.rotation.y = -parentTurn;
       }
     }
   }
@@ -414,6 +461,7 @@ export function createBossView(ctx) {
   function load(arena, _theme) {
     if (disposed) return;
     arenaId = typeof arena?.id === 'string' ? arena.id : 'graybox';
+    arenaDef = arena ?? null;
     detachRig();
     detachTelegraphs();
     hideShadow();
@@ -506,7 +554,7 @@ export function createBossView(ctx) {
     if (shadows && typeof shadows.project === 'function') {
       shadows.project('boss', { x: pos.x, y: pos.y, z: pos.z }, BOSS.radius);
     }
-    updateTelegraphs(boss, pos, phase, attack, phaseTicks);
+    updateTelegraphs(boss, pos, phase, attack, phaseTicks, curr);
     root.updateMatrixWorld(true);
   }
 
