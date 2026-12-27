@@ -1,6 +1,7 @@
 // S4 sudden death: the shrinking ring, its gravity-free hazard damage, and ring-triggered collapses.
 import { SUDDEN_DEATH } from '../../contracts/constants.js';
 import { len2 } from '../../contracts/dmath.js';
+import * as effective from '../effective.js';
 import * as ko from '../ko.js';
 
 const RING_DAMAGE_HEARTS = 1;
@@ -256,7 +257,7 @@ export function tick(ctx) {
   tickWarnedSolids(ctx);
 
   if (ring.phase === 'idle') {
-    if (state.roundTicksLeft > SUDDEN_DEATH.startAtRemaining) return;
+    if (state.roundTicksLeft > effective.ringStartsAt(ctx)) return;
     beginWarn(ctx, 1);
   } else if (ring.phase === 'warn') {
     ring.ticksLeft = Math.max(0, ring.ticksLeft - 1);

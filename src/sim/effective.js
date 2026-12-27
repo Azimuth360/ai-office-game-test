@@ -1,10 +1,42 @@
 // S1: the one place where every number a perk, curse, assist, mutator or preset may change is computed.
 // S1 uses the base rules plus player stats, rules.startTier and overcharge. Later cards edit only this file.
-import { ASSIST, BOMB, BOMB_MINI, BONK, BRIDGE, CHAIN, GRAVITY, PERKS, PLAYER } from '../contracts/constants.js';
+import {
+  ASSIST, BOMB, BOMB_MINI, BONK, BRIDGE, CHAIN, GRAVITY, MUTATORS, PERKS, PLAYER, SUDDEN_DEATH,
+} from '../contracts/constants.js';
 import { blastRadiusFor, perkFor, statsFor } from '../contracts/battle-rules.js';
+import { PRESET_VALUES } from './systems/presets.js';
 
 const SLOWPOKE_SPEED_FACTOR = 0.5;
 const LEAKY_FUSE_FACTOR = 0.5;
+const BIG_NOGGIN_DAMAGE_FROM_HOP = 1;
+
+/** True while a mutator is active in the live state. */
+function hasMutator(ctx, id) {
+  return Array.isArray(ctx.state.mutators) && ctx.state.mutators.some((entry) => entry.id === id);
+}
+
+/** True when the active preset is `id`. */
+function hasPreset(ctx, id) {
+  return ctx.rules.preset === id;
+}
+
+/** Private mutator memory, created by mutators.init when chaos can run. */
+function mutatorsAux(ctx) {
+  const aux = ctx.state.aux;
+  return aux && aux.mutators && typeof aux.mutators === 'object' ? aux.mutators : null;
+}
+
+/** How many live Twin Fuse copies belong to a player. */
+function liveCopiesOf(ctx, playerId) {
+  const aux = mutatorsAux(ctx);
+  if (!aux || !Array.isArray(aux.copies)) return 0;
+  let count = 0;
+  for (const copy of aux.copies) {
+    if (copy.playerId !== playerId) continue;
+    if (ctx.state.bombs.some((bomb) => bomb.id === copy.bombId && bomb.ownerId === playerId)) count += 1;
+  }
+  return count;
+}
 
 /** True for a PlayerState, and false for bombs, debris and other bodies that also carry an id. */
 function isPlayerState(subject) {
@@ -71,7 +103,8 @@ export function speed(ctx, player) {
  * @returns {number}
  */
 export function acceleration(ctx, subject) {
-  return PLAYER.accel;
+  const scale = hasMutator(ctx, 'greasedFloor') ? MUTATORS.greasedFloor.tractionScale : 1;
+  return PLAYER.accel * scale;
 }
 
 /**
@@ -83,10 +116,16 @@ export function acceleration(ctx, subject) {
  */
 export function traction(ctx, subject) {
   if (isBomb(subject)) {
+    if (hasMutator(ctx, 'tiltQuake')) return 0;
+    const mutatorMemory = mutatorsAux(ctx);
+    if (hasMutator(ctx, 'magnetMayhem')
+      && Array.isArray(mutatorMemory?.magnetPulled)
+      && mutatorMemory.magnetPulled.includes(subject.id)) return 0;
     const pulled = perksAux(ctx)?.pulled;
     if (Array.isArray(pulled) && pulled.includes(subject.id)) return 0;
   }
-  return PLAYER.decel;
+  const scale = hasMutator(ctx, 'greasedFloor') ? MUTATORS.greasedFloor.tractionScale : 1;
+  return PLAYER.decel * scale;
 }
 
 /**
@@ -97,21 +136,24 @@ export function traction(ctx, subject) {
  * @returns {number}
  */
 export function gravity(ctx, subject) {
-  if (!isPlayerState(subject)) return GRAVITY;
+  let factor = hasMutator(ctx, 'moonBoots') ? MUTATORS.moonBoots.gravityScale : 1;
+  if (!isPlayerState(subject)) return GRAVITY * factor;
   const drift = perksAux(ctx)?.drift;
   if (subject.grounded === true) {
     if (Array.isArray(drift)) {
       const index = drift.findIndex((entry) => entry.playerId === subject.id);
       if (index !== -1) drift.splice(index, 1);
     }
-    return GRAVITY;
+    return GRAVITY * factor;
   }
-  if (subject.vel && subject.vel.y > 0) return GRAVITY;
+  if (subject.vel && subject.vel.y > 0) return GRAVITY * factor;
   if (Array.isArray(drift)) {
     const entry = drift.find((d) => d.playerId === subject.id);
-    if (entry && ctx.state.tick <= entry.untilTick) return GRAVITY * PERKS.parasolDrift.gravityScale;
+    if (entry && ctx.state.tick <= entry.untilTick) {
+      factor = Math.min(factor, PERKS.parasolDrift.gravityScale);
+    }
   }
-  return GRAVITY;
+  return GRAVITY * factor;
 }
 
 /**
@@ -121,7 +163,11 @@ export function gravity(ctx, subject) {
  * @returns {number}
  */
 export function bombGravity(ctx, bomb) {
-  return GRAVITY;
+  let factor = hasMutator(ctx, 'moonBoots') ? MUTATORS.moonBoots.gravityScale : 1;
+  if (hasPreset(ctx, 'lowGravThrows') && bomb && bomb.phase === 'airborne') {
+    factor = Math.min(factor, PRESET_VALUES.lowGravThrows.bombGravityScale);
+  }
+  return GRAVITY * factor;
 }
 
 /**
@@ -134,8 +180,12 @@ export function bombGravity(ctx, bomb) {
 export function fuseTicks(ctx, subject, variant) {
   const resolved = variant ?? (subject && typeof subject.variant === 'string' ? subject.variant : 'standard');
   const base = resolved === 'mini' ? BOMB_MINI.fuseTicks : BOMB.fuseTicks;
+  let value = base;
+  if (hasPreset(ctx, 'popPop')) value *= PRESET_VALUES.popPop.fuseScale;
+  if (hasMutator(ctx, 'hotPotato')) value *= MUTATORS.hotPotato.fuseScale;
   const p = playerOf(ctx, subject);
-  return p && p.curse && p.curse.kind === 'leakyFuse' ? Math.floor(base * LEAKY_FUSE_FACTOR) : base;
+  if (p && p.curse && p.curse.kind === 'leakyFuse') value *= LEAKY_FUSE_FACTOR;
+  return value === base ? base : Math.floor(value);
 }
 
 /**
@@ -146,6 +196,7 @@ export function fuseTicks(ctx, subject, variant) {
  * @returns {boolean}
  */
 export function fuseRuns(ctx, bomb) {
+  if (hasMutator(ctx, 'hotPotato')) return true;
   return !bomb || bomb.phase !== 'carried' || bomb.fuseTicks <= 0;
 }
 
@@ -156,6 +207,9 @@ export function fuseRuns(ctx, bomb) {
  * @returns {1|2|3}
  */
 export function startTier(ctx, player) {
+  if (hasPreset(ctx, 'megaOnly')) {
+    return Math.min(BOMB.radius.length, PRESET_VALUES.megaOnly.tier);
+  }
   const p = playerOf(ctx, player);
   let tier = ctx.rules.startTier;
   if (p && p.overchargeTicks > 0) tier = Math.max(tier, 2);
@@ -171,7 +225,13 @@ export function startTier(ctx, player) {
 export function bombLimit(ctx, player) {
   const p = playerOf(ctx, player);
   const limit = p ? (p.stats.bombs ?? PLAYER.startBombs) : PLAYER.startBombs;
-  return Math.min(limit, PLAYER.maxBombs);
+  let value = Math.min(limit, PLAYER.maxBombs);
+  if (hasPreset(ctx, 'miniMayhem')) {
+    value = Math.min(value + PRESET_VALUES.miniMayhem.bombLimitBonus,
+      PLAYER.maxBombs + PRESET_VALUES.miniMayhem.bombLimitBonus);
+  }
+  if (hasMutator(ctx, 'twinFuse') && p) value += liveCopiesOf(ctx, p.id);
+  return value;
 }
 
 /**
@@ -270,6 +330,7 @@ export function bridgeUrgentTier(ctx) {
  * @returns {number}
  */
 export function bridgeWarnTicks(ctx, tier) {
+  if (hasPreset(ctx, 'glassBridges') && tier === 1) return PRESET_VALUES.glassBridges.tier1WarnTicks;
   if (tier >= BRIDGE.urgentTier) return BRIDGE.urgentTicks;
   if (tier >= BRIDGE.warnTier) return BRIDGE.warnTicks;
   return 0;
@@ -292,7 +353,7 @@ export function knockbackScale(ctx, player) {
  * @returns {number}
  */
 export function bonkHeadScale(ctx) {
-  return 1;
+  return hasMutator(ctx, 'bigNoggin') ? MUTATORS.bigNoggin.headScale : 1;
 }
 
 /**
@@ -301,5 +362,47 @@ export function bonkHeadScale(ctx) {
  * @returns {number}
  */
 export function bonkDamageFromHop(ctx) {
-  return BONK.damageFromHop;
+  return hasMutator(ctx, 'bigNoggin') ? BIG_NOGGIN_DAMAGE_FROM_HOP : BONK.damageFromHop;
+}
+
+/**
+ * Variant of a bomb a player is about to place, honouring Mini Mayhem and Mega Only.
+ * @param {object} ctx
+ * @param {object} player
+ * @returns {'standard'|'mini'}
+ */
+export function placedVariant(ctx, player) {
+  if (hasPreset(ctx, 'miniMayhem')) return 'mini';
+  if (hasPreset(ctx, 'megaOnly')) return 'standard';
+  const p = playerOf(ctx, player);
+  return p && (p.stats.mini ?? 0) > 0 ? 'mini' : 'standard';
+}
+
+/**
+ * Fuse delay for a bomb lit by a chain blast.
+ * @param {object} ctx
+ * @returns {number}
+ */
+export function chainStagger(ctx) {
+  return hasPreset(ctx, 'chainOverdrive')
+    ? PRESET_VALUES.chainOverdrive.staggerTicks : CHAIN.staggerTicks;
+}
+
+/**
+ * Chain count at which its owner becomes overcharged.
+ * @param {object} ctx
+ * @returns {number}
+ */
+export function overchargeAt(ctx) {
+  return hasPreset(ctx, 'chainOverdrive')
+    ? PRESET_VALUES.chainOverdrive.overchargeAt : CHAIN.overchargeAt;
+}
+
+/**
+ * Round ticks left at which the ring may leave idle.
+ * @param {object} ctx
+ * @returns {number}
+ */
+export function ringStartsAt(ctx) {
+  return hasPreset(ctx, 'suddenDeathStart') ? ctx.rules.roundTicks : SUDDEN_DEATH.startAtRemaining;
 }

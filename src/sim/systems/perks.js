@@ -181,6 +181,9 @@ export function forces(ctx) {
     const ids = [];
     for (const bomb of ctx.state.bombs) {
       if (bomb.phase !== 'resting' && bomb.phase !== 'sliding') continue;
+      if (ctx.state.mutators.some((entry) => entry.id === 'magnetMayhem')
+        && Array.isArray(ctx.state.aux.mutators?.magnetPulled)
+        && ctx.state.aux.mutators.magnetPulled.includes(bomb.id)) continue;
       if (bombTouchesPlayer(bomb, player)) continue;
       const dx = player.pos.x - bomb.pos.x;
       const dy = centreY - bomb.pos.y;

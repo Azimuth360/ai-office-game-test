@@ -1,5 +1,6 @@
 // S3 chains: blasts light nearby bombs, links build a multiplier, and the owner is paid and overcharged.
 import { CHAIN, SCORE } from '../../contracts/constants.js';
+import * as effective from '../effective.js';
 import * as shockwave from './shockwave.js';
 
 /**
@@ -74,7 +75,7 @@ export function joinChain(ctx, detonation, credit) {
     const owner = ctx.state.players[chain.ownerId] ?? null;
     if (owner !== null) {
       if (chain.count > owner.bestChain) owner.bestChain = chain.count;
-      if (chain.count === CHAIN.overchargeAt) {
+      if (chain.count === effective.overchargeAt(ctx)) {
         owner.overchargeTicks = Math.max(owner.overchargeTicks, CHAIN.overchargeTicks);
         ctx.emit('overcharged', { playerId: owner.id, ticks: CHAIN.overchargeTicks });
       }
@@ -129,7 +130,7 @@ export function tick(ctx) {
 export function ignite(ctx, blast) {
   for (const bomb of ctx.state.bombs) {
     if (shockwave.bombZone(ctx, blast, bomb) !== 'chain') continue;
-    bomb.fuseTicks = Math.min(bomb.fuseTicks, CHAIN.staggerTicks);
+    bomb.fuseTicks = Math.min(bomb.fuseTicks, effective.chainStagger(ctx));
     light(ctx, bomb.id, blast.chainId);
   }
 }

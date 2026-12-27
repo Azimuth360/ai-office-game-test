@@ -41,7 +41,7 @@ export function act(ctx, player, _input) {
   if (ctx.state.bombs.length >= BOMB_PHYSICS.maxActiveBombs) return null;
   if (!ctx.consume(player, BUTTON.BOMB)) return null;
 
-  const variant = player.stats.mini > 0 ? 'mini' : 'standard';
+  const variant = effective.placedVariant(ctx, player);
   const tier = variant === 'mini' ? 1 : effective.startTier(ctx, player);
   const radius = variant === 'mini' ? BOMB_MINI.radius : BOMB.radius[tier - 1];
   const id = ctx.newId();
@@ -59,7 +59,7 @@ export function act(ctx, player, _input) {
     carrierId: null,
     hops: 0,
   };
-  if (variant === 'mini') player.stats.mini -= 1;
+  if (variant === 'mini' && ctx.rules.preset !== 'miniMayhem') player.stats.mini -= 1;
   ctx.state.bombs.push(bomb);
   ctx.setAction(player, 'place');
   ctx.emit('bomb_placed', {
