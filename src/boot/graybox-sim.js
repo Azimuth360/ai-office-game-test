@@ -44,13 +44,14 @@ function sphereHitsPlayer(center, radius, player) {
   return reachXZ * reachXZ + reachY * reachY <= radius * radius + 1e-9;
 }
 
-/** Circle in XZ against an axis-aligned rectangle, strict overlap. */
-function circleHitsRect(x, z, r, minX, maxX, minZ, maxZ) {
+/**
+ * Signed penetration depth of a circle in XZ into an axis-aligned rectangle.
+ * Positive values are overlapping; zero or negative values are clear.
+ */
+function circleRectDepth(x, z, r, minX, maxX, minZ, maxZ) {
   const nx = clamp(x, minX, maxX);
   const nz = clamp(z, minZ, maxZ);
-  const dx = x - nx;
-  const dz = z - nz;
-  return dx * dx + dz * dz < r * r - 1e-9;
+  return r - Math.hypot(x - nx, z - nz);
 }
 
 /**
@@ -68,21 +69,31 @@ export function createGrayboxSim(config) {
     return state.players.find((p) => p.active) ?? state.players[0];
   }
 
-  /** Horizontal collision against solids and crates at a candidate position. */
-  function blockedAt(x, z, y) {
+  /**
+   * Horizontal collision against solids and crates at a candidate position.
+   * A body that already overlaps an obstacle may move as long as it does not
+   * push deeper into it, so dropping beside a platform never becomes a trap.
+   */
+  function blockedAt(x, z, y, fromX, fromZ) {
     const r = PLAYER.radius;
     const bodyTop = y + PLAYER.height;
     const stepTop = y + PLAYER.stepHeight;
     const overlapsY = (minY, maxY) => maxY > stepTop + 1e-9 && minY < bodyTop - 1e-9;
+    const blocks = (minX, maxX, minZ, maxZ) => {
+      const depth = circleRectDepth(x, z, r, minX, maxX, minZ, maxZ);
+      if (depth <= 1e-9) return false;
+      const was = circleRectDepth(fromX, fromZ, r, minX, maxX, minZ, maxZ);
+      return depth > was + 1e-9;
+    };
     for (const s of arena.solids) {
       if (isSolidGone(state, s.id)) continue;
       if (!overlapsY(s.min.y, s.max.y)) continue;
-      if (circleHitsRect(x, z, r, s.min.x, s.max.x, s.min.z, s.max.z)) return true;
+      if (blocks(s.min.x, s.max.x, s.min.z, s.max.z)) return true;
     }
     for (const c of state.crates) {
       if (!c.alive) continue;
       if (!overlapsY(c.pos.y, c.pos.y + 1)) continue;
-      if (circleHitsRect(x, z, r, c.pos.x - 0.5, c.pos.x + 0.5, c.pos.z - 0.5, c.pos.z + 0.5)) return true;
+      if (blocks(c.pos.x - 0.5, c.pos.x + 0.5, c.pos.z - 0.5, c.pos.z + 0.5)) return true;
     }
     return false;
   }
@@ -96,7 +107,7 @@ export function createGrayboxSim(config) {
     if (axis === 'x') nx = clamp(nx + delta, arena.boundsMin.x + r, arena.boundsMax.x - r);
     else nz = clamp(nz + delta, arena.boundsMin.z + r, arena.boundsMax.z - r);
     if (nx === player.pos.x && nz === player.pos.z) return;
-    if (blockedAt(nx, nz, player.pos.y)) return;
+    if (blockedAt(nx, nz, player.pos.y, player.pos.x, player.pos.z)) return;
     const ground = groundHeightAt(arena, state, nx, nz, player.pos.y);
     if (ground === null) return; // do not walk off a void
     player.pos.x = nx;

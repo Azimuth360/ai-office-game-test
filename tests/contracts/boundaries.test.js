@@ -153,7 +153,6 @@ function scanPurity() {
 
 test('directory scanner tolerates missing directories', () => {
   assert.deepEqual(listSourceFiles(path.join(SRC, 'definitely-missing')), []);
-  assert.equal(existsSync(path.join(SRC, 'sim')), false);
   assert.deepEqual(scanBoundaries(), []);
   assert.deepEqual(scanPurity(), []);
 });

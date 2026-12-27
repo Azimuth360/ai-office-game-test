@@ -122,6 +122,66 @@ test('holding a direction moves the player and never leaves the arena', () => {
   assert.deepEqual(validate('SimState', state), []);
 });
 
+test('climbing the ramp and walking off each open platform edge leaves the player free to move', () => {
+  /** Steps until `predicate` holds for player 0, validating state along the way. */
+  function advanceUntil(sim, input, predicate, maxTicks, label) {
+    const frames = p1(input);
+    for (let i = 0; i < maxTicks; i++) {
+      if (predicate(sim.getState().players[0])) return;
+      stepChecked(sim, frames, { checkState: i % 30 === 29 });
+    }
+    assert.fail(`player did not ${label} within ${maxTicks} ticks`);
+  }
+
+  /** Climbs the ramp from spawn and ends standing near the centre of the platform. */
+  function climbOntoPlatform() {
+    const sim = createGrayboxSim(makeConfig());
+    advanceUntil(sim, { moveX: 1 }, (p) => p.pos.x >= -4, 30, 'reach the ramp approach');
+    advanceUntil(sim, { moveZ: 1 }, (p) => p.pos.z >= 0, 100, 'line up with the ramp');
+    advanceUntil(sim, { moveX: 1 }, (p) => p.pos.x >= 0, 80, 'climb the ramp onto the platform');
+    const player = sim.getState().players[0];
+    assert.equal(player.pos.y, 1, 'player is on top of the centre platform');
+    assert.ok(player.pos.x >= 0 && player.pos.x <= 0.2);
+    assert.ok(player.pos.z >= 0 && player.pos.z <= 0.2);
+    return sim;
+  }
+
+  /** Holds `input` for 12 more ticks and asserts the player keeps moving outward. */
+  function assertKeepsMoving(sim, input, axis, sign) {
+    const player = sim.getState().players[0];
+    const before = player.pos[axis];
+    const frames = p1(input);
+    for (let i = 0; i < 12; i++) stepChecked(sim, frames, { checkState: i === 11 });
+    const after = sim.getState().players[0].pos[axis];
+    assert.equal(sim.getState().players[0].pos.y, 0, 'player dropped to the floor');
+    assert.ok(
+      sign > 0 ? after > before + 0.5 : after < before - 0.5,
+      `player stuck at ${axis}=${before}: moved to ${after}`,
+    );
+  }
+
+  // Off the +x edge, at z near 0.
+  let sim = climbOntoPlatform();
+  advanceUntil(sim, { moveX: 1 }, (p) => p.pos.x > 1.5, 80, 'walk off the +x edge');
+  assertKeepsMoving(sim, { moveX: 1 }, 'x', 1);
+
+  // Off the -x edge, away from the ramp's z range.
+  sim = climbOntoPlatform();
+  advanceUntil(sim, { moveZ: 1 }, (p) => p.pos.z >= 1.2, 30, 'approach the -x edge');
+  advanceUntil(sim, { moveX: -1 }, (p) => p.pos.x < -1.5, 80, 'walk off the -x edge');
+  assertKeepsMoving(sim, { moveX: -1 }, 'x', -1);
+
+  // Off the +z edge, at x near 0.
+  sim = climbOntoPlatform();
+  advanceUntil(sim, { moveZ: 1 }, (p) => p.pos.z > 1.5, 80, 'walk off the +z edge');
+  assertKeepsMoving(sim, { moveZ: 1 }, 'z', 1);
+
+  // Off the -z edge, at x near 0.
+  sim = climbOntoPlatform();
+  advanceUntil(sim, { moveZ: -1 }, (p) => p.pos.z < -1.5, 80, 'walk off the -z edge');
+  assertKeepsMoving(sim, { moveZ: -1 }, 'z', -1);
+});
+
 test('a placed tier 1 bomb emits input_consumed and bomb_placed, then blasts exactly 150 ticks later', () => {
   const sim = createGrayboxSim(makeConfig());
   const first = stepChecked(sim, p1({ pressed: BUTTON.BOMB }), { checkState: true });
