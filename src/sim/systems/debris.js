@@ -8,6 +8,7 @@ import * as props from './props.js';
 
 const EPSILON = 1e-9;
 const TOUCH_SLACK = 1e-3;
+const REST_SPEED = 1e-6;
 
 /** Plain-JSON per-round memory in state.aux.debris. */
 function auxOf(ctx) {
@@ -15,6 +16,9 @@ function auxOf(ctx) {
   if (!aux.debris || typeof aux.debris !== 'object') aux.debris = { shoved: [], primed: [] };
   if (!Array.isArray(aux.debris.shoved)) aux.debris.shoved = [];
   if (!Array.isArray(aux.debris.primed)) aux.debris.primed = [];
+  if (aux.debris.crateHits !== undefined && !Array.isArray(aux.debris.crateHits)) {
+    delete aux.debris.crateHits;
+  }
   return aux.debris;
 }
 
@@ -111,6 +115,25 @@ function hitEvent(ctx, piece, speed) {
   ctx.emit('debris_hit', { debrisId: piece.id, pos: { ...piece.pos }, speed });
 }
 
+function hasCrateHit(aux, debrisId, crateId) {
+  if (!Array.isArray(aux.crateHits)) return false;
+  return aux.crateHits.some((entry) => entry.debrisId === debrisId && entry.crateId === crateId);
+}
+
+function rememberCrateHit(aux, debrisId, crateId) {
+  if (!Array.isArray(aux.crateHits)) aux.crateHits = [];
+  aux.crateHits.push({ debrisId, crateId });
+}
+
+/** Drops matching crate-hit records; an empty list leaves no field behind. */
+function forgetCrateHits(aux, matches) {
+  if (!Array.isArray(aux.crateHits)) return;
+  const kept = aux.crateHits.filter((entry) => !matches(entry));
+  if (kept.length === aux.crateHits.length) return;
+  if (kept.length === 0) delete aux.crateHits;
+  else aux.crateHits = kept;
+}
+
 /**
  * Phase 6: ages, moves and settles debris, then applies shoves, crate breaks and barrel primes.
  * @param {object} ctx
@@ -154,8 +177,10 @@ export function tick(ctx) {
       for (const crate of state.crates) {
         if (!crate.alive) continue;
         if (!pathTouchesBox(from, piece.pos, DEBRIS.radius, crateBox(crate))) continue;
+        if (hasCrateHit(aux, piece.id, crate.id)) continue;
         damageCrate(ctx, crate);
         hitEvent(ctx, piece, speed);
+        if (crate.alive) rememberCrateHit(aux, piece.id, crate.id);
       }
     }
 
@@ -172,10 +197,14 @@ export function tick(ctx) {
       }
     }
 
+    if (piece.grounded && speedOf(piece.vel) <= REST_SPEED) {
+      forgetCrateHits(aux, (entry) => entry.debrisId === piece.id);
+    }
     keep.push(piece);
   }
   state.debris = keep;
   const live = new Set(keep.map((piece) => piece.id));
   aux.shoved = aux.shoved.filter((entry) => live.has(entry.debrisId));
   aux.primed = aux.primed.filter((id) => live.has(id));
+  forgetCrateHits(aux, (entry) => !live.has(entry.debrisId));
 }

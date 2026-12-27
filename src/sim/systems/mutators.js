@@ -9,6 +9,7 @@ import { groundAt, syncWorld } from '../collision.js';
 import * as effective from '../effective.js';
 
 const EPSILON = 1e-9;
+const BOSS_STAGE_DELAY_TICKS = 600;
 const TILT_DIRECTIONS = Object.freeze([
   Object.freeze({ x: 1, z: 0 }),
   Object.freeze({ x: 0, z: 1 }),
@@ -50,6 +51,70 @@ function auxOf(ctx) {
   if (memory.stickyId !== null && typeof memory.stickyId !== 'string') memory.stickyId = null;
   if (typeof memory.ringLeftIdle !== 'boolean') memory.ringLeftIdle = false;
   return memory;
+}
+
+/** True when the boss-stage rule (a boss, chaos 0 and a non-empty mutator list) is in force. */
+function bossStageRuleOn(ctx) {
+  if (ctx.rules.chaos !== 0) return false;
+  if (!ctx.state.boss) return false;
+  const wanted = Array.isArray(ctx.rules.mutators) ? ctx.rules.mutators : [];
+  return wanted.some((id) => typeof id === 'string' && Object.hasOwn(MUTATORS, id));
+}
+
+/** The boss-stage rule's mutator list, in the rules' own order. */
+function bossStageList(ctx) {
+  const wanted = Array.isArray(ctx.rules.mutators) ? ctx.rules.mutators : [];
+  return wanted.filter((id) => typeof id === 'string' && Object.hasOwn(MUTATORS, id));
+}
+
+/** Creates the extra boss-stage schedule memory on a fresh mutators aux. */
+function freshBossMemory(memory) {
+  memory.bossWakeTick = null;
+  memory.bossSeenStage = 1;
+  memory.bossEntryCount = 0;
+  memory.bossDue = [];
+}
+
+/** Repairs the boss-stage schedule memory into plain JSON. */
+function repairBossMemory(memory) {
+  if (memory.bossWakeTick !== null && typeof memory.bossWakeTick !== 'number') memory.bossWakeTick = null;
+  if (!Number.isInteger(memory.bossSeenStage) || memory.bossSeenStage < 1) memory.bossSeenStage = 1;
+  if (!Number.isInteger(memory.bossEntryCount) || memory.bossEntryCount < 0) memory.bossEntryCount = 0;
+  if (!Array.isArray(memory.bossDue)) memory.bossDue = [];
+  memory.bossDue = memory.bossDue.filter((entry) => (
+    entry && typeof entry === 'object' && typeof entry.id === 'string' && Number.isFinite(entry.dueTick)
+  ));
+}
+
+/** Adds one due mutator for a boss stage that just began. */
+function enqueueBossStage(memory, list, begunTick) {
+  if (list.length === 0) return;
+  const id = list[memory.bossEntryCount % list.length];
+  memory.bossEntryCount += 1;
+  memory.bossDue.push({ id, dueTick: begunTick + BOSS_STAGE_DELAY_TICKS });
+}
+
+/**
+ * Observes the boss one tick late (mutators runs before boss): wake begins stage 1's timer, a stage change
+ * begins the next stage's timer, and going down cancels every stage mutator that has not started yet.
+ */
+function trackBossStages(ctx, memory, list) {
+  const { boss } = ctx.state;
+  if (boss.phase === 'down') {
+    memory.bossDue = [];
+    if (ctx.state.nextMutator !== null) ctx.state.nextMutator = null;
+    return;
+  }
+  if (memory.bossWakeTick === null && boss.phase !== 'sleep') {
+    memory.bossWakeTick = ctx.state.tick - 1;
+    enqueueBossStage(memory, list, memory.bossWakeTick);
+  }
+  if (boss.stage > memory.bossSeenStage) {
+    for (let stage = memory.bossSeenStage + 1; stage <= boss.stage; stage++) {
+      enqueueBossStage(memory, list, ctx.state.tick - 1);
+    }
+    memory.bossSeenStage = boss.stage;
+  }
 }
 
 /** True while a mutator id is active. */
@@ -238,7 +303,11 @@ function startMutator(ctx, memory, id) {
  */
 export function init(ctx) {
   const schedule = CHAOS_SCHEDULE[ctx.rules.chaos];
-  if (schedule && schedule.slots > 0) ctx.state.aux.mutators = freshAux();
+  const bossRule = bossStageRuleOn(ctx);
+  if ((schedule && schedule.slots > 0) || bossRule) {
+    ctx.state.aux.mutators = freshAux();
+    if (bossRule) freshBossMemory(ctx.state.aux.mutators);
+  }
 }
 
 /**
@@ -249,13 +318,18 @@ export function init(ctx) {
 export function tick(ctx) {
   const schedule = CHAOS_SCHEDULE[ctx.rules.chaos];
   const hasSchedule = Boolean(schedule && schedule.slots > 0 && schedule.every > 0);
+  const bossRule = bossStageRuleOn(ctx);
   const existing = ctx.state.aux.mutators;
   const hasPending = Boolean(existing && typeof existing === 'object'
     && Array.isArray(existing.drops) && existing.drops.length > 0);
   const hasActive = ctx.state.mutators.length > 0 || ctx.state.nextMutator !== null || hasPending;
-  if (!hasSchedule && !hasActive) return;
+  if (!hasSchedule && !hasActive && !bossRule) return;
   const { state } = ctx;
   const memory = auxOf(ctx);
+  if (bossRule) {
+    repairBossMemory(memory);
+    trackBossStages(ctx, memory, bossStageList(ctx));
+  }
 
   if (ctx.rules.chaos === 3 && !memory.ringLeftIdle) {
     if (state.ring.phase !== 'idle') {
@@ -314,10 +388,13 @@ export function tick(ctx) {
     if (state.nextMutator.ticksLeft > 0) state.nextMutator.ticksLeft -= 1;
     if (state.nextMutator.ticksLeft <= 0) {
       const pending = state.nextMutator;
-      state.nextMutator = null;
-      const slots = hasSchedule ? schedule.slots : 0;
-      if (state.mutators.length < slots && !active(ctx, pending.id)) {
+      const slots = hasSchedule ? schedule.slots : bossRule ? 1 : 0;
+      const canStart = state.mutators.length < slots && !active(ctx, pending.id);
+      if (canStart) {
+        state.nextMutator = null;
         startMutator(ctx, memory, pending.id);
+      } else if (!bossRule) {
+        state.nextMutator = null;
       }
     }
   }
@@ -337,6 +414,22 @@ export function tick(ctx) {
           state.nextMutator = { id, ticksLeft: MUTATOR_WARN_TICKS };
           ctx.emit('mutator_warned', { mutatorId: id, ticks: MUTATOR_WARN_TICKS });
         }
+      }
+    }
+  }
+
+  // Boss-stage rule: one mutator per boss stage, warned with the same lead as chaos.
+  if (bossRule && state.nextMutator === null && memory.bossDue.length > 0) {
+    const head = memory.bossDue[0];
+    if (head.dueTick <= state.tick + MUTATOR_WARN_TICKS) {
+      let occupied = 0;
+      for (const entry of state.mutators) {
+        if (entry.ticksLeft > MUTATOR_WARN_TICKS) occupied += 1;
+      }
+      if (occupied < 1) {
+        memory.bossDue.shift();
+        state.nextMutator = { id: head.id, ticksLeft: MUTATOR_WARN_TICKS };
+        ctx.emit('mutator_warned', { mutatorId: head.id, ticks: MUTATOR_WARN_TICKS });
       }
     }
   }

@@ -2,9 +2,9 @@
 import {
   BRIDGE, DT, MAX_PROPS, PLAYER, PROPS, SCORE,
 } from '../../contracts/constants.js';
-import { len2, norm2 } from '../../contracts/dmath.js';
+import { cosTurns, len2, norm2, sinTurns } from '../../contracts/dmath.js';
 import {
-  boxDistanceXZ, groundHeightAt, isOccluded, rampHeightAt,
+  boxDistanceXZ, groundHeightAt, isOccluded, rampHeightAt, solidBoxAt,
 } from '../../contracts/types.js';
 import { blockerAt, moveBody } from '../collision.js';
 import * as ko from '../ko.js';
@@ -27,6 +27,11 @@ const CRATE_HALF = 0.5;
 const CRATE_HEIGHT = 1;
 const START_RANGE = 4;
 const START_CLEARANCE = 5;
+const HEART_MIN_DISTANCE = 2;
+const HEART_MAX_DISTANCE = 4;
+const HEART_TRIES = 12;
+const HEART_FALLBACK_DIRECTIONS = 24;
+const HEART_FALLBACK_STEPS = 8;
 const PROBE_POINTS = Object.freeze([
   [0, 0], [PROBE_OFFSET, 0], [-PROBE_OFFSET, 0], [0, PROBE_OFFSET], [0, -PROBE_OFFSET],
 ]);
@@ -498,6 +503,172 @@ function fireTriggers(ctx, boss, def, aux) {
 }
 
 /**
+ * One Wick's heart rule: an arena with no crate that holds a heart, together with a boss, means
+ * each broken boss stage drops one heart for the crew to fight over.
+ * @param {object} ctx
+ * @returns {boolean}
+ */
+export function dropsStageHearts(ctx) {
+  if (!ctx || !ctx.state || !ctx.state.boss) return false;
+  const crates = Array.isArray(ctx.arena?.crates) ? ctx.arena.crates : [];
+  return !crates.some((crate) => crate && crate.loot === 'heart');
+}
+
+/**
+ * Ground height under (x, z) within one step of `fromY`, ignoring crates and bridge decks.
+ * @param {object} ctx
+ * @param {number} x
+ * @param {number} z
+ * @param {number} fromY
+ * @returns {number|null}
+ */
+function heartGroundAt(ctx, x, z, fromY) {
+  const { arena, state } = ctx;
+  const limit = fromY + PLAYER.stepHeight;
+  const live = new Map(state.solids.map((solid) => [solid.id, solid]));
+  let best = null;
+  for (const def of arena.solids) {
+    if (def.kind !== 'floor' || def.destructible) continue;
+    const box = solidBoxAt(def, live.get(def.id) ?? null);
+    if (box === null || !inXZ(box, x, z)) continue;
+    if (box.max.y <= limit && (best === null || box.max.y > best)) best = box.max.y;
+  }
+  for (const ramp of arena.ramps) {
+    if (!inXZ(ramp, x, z)) continue;
+    const y = rampHeightAt(ramp, x, z);
+    if (y <= limit && (best === null || y > best)) best = y;
+  }
+  return best;
+}
+
+/** True when a player body can stand at (x, y, z) clear of walls, crates, props, ramps and hazards. */
+function heartSpotClear(ctx, x, y, z) {
+  const { arena, state } = ctx;
+  const live = new Map(state.solids.map((solid) => [solid.id, solid]));
+  const boxes = [];
+  for (const def of arena.solids) {
+    const box = solidBoxAt(def, live.get(def.id) ?? null);
+    if (box !== null) boxes.push(box);
+  }
+  for (const crate of state.crates) {
+    if (!crate.alive) continue;
+    boxes.push({
+      min: { x: crate.pos.x - CRATE_HALF, y: crate.pos.y, z: crate.pos.z - CRATE_HALF },
+      max: { x: crate.pos.x + CRATE_HALF, y: crate.pos.y + CRATE_HEIGHT, z: crate.pos.z + CRATE_HALF },
+    });
+  }
+  for (const prop of state.props) {
+    if (prop.status === 'spent') continue;
+    const def = PROPS[prop.kind];
+    if (!def) continue;
+    boxes.push({
+      min: { x: prop.pos.x - def.radius, y: prop.pos.y, z: prop.pos.z - def.radius },
+      max: { x: prop.pos.x + def.radius, y: prop.pos.y + def.height, z: prop.pos.z + def.radius },
+    });
+  }
+  const top = y + PLAYER.height;
+  for (const box of boxes) {
+    if (box.max.y <= y + PLAYER.stepHeight || box.min.y >= top) continue;
+    if (boxDistanceXZ(box, x, z) < PLAYER.radius - EPSILON) return false;
+  }
+  for (const ramp of arena.ramps) {
+    if (!inXZ(ramp, x, z)) continue;
+    if (ramp.min.y < top && rampHeightAt(ramp, x, z) > y + PLAYER.stepHeight + EPSILON) return false;
+  }
+  for (const hazard of arena.hazards) {
+    if (hazard.max.y <= y || hazard.min.y >= top) continue;
+    if (boxDistanceXZ(hazard, x, z) < PLAYER.radius - EPSILON) return false;
+  }
+  return true;
+}
+
+/**
+ * A legal heart spot at (x, z), 2 to 4 m from the boss, or null.
+ * @param {object} ctx
+ * @param {object} boss
+ * @param {number} x
+ * @param {number} z
+ * @returns {{x: number, y: number, z: number}|null}
+ */
+function heartSpotAt(ctx, boss, x, z) {
+  const { arena } = ctx;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  if (x < arena.boundsMin.x || x > arena.boundsMax.x
+    || z < arena.boundsMin.z || z > arena.boundsMax.z) return null;
+  const dx = x - boss.pos.x;
+  const dz = z - boss.pos.z;
+  const horizontal = len2(dx, dz);
+  if (horizontal < HEART_MIN_DISTANCE - EPSILON || horizontal > HEART_MAX_DISTANCE + EPSILON) return null;
+  const y = heartGroundAt(ctx, x, z, boss.pos.y);
+  if (y === null || !Number.isFinite(y)) return null;
+  const distance = len2(horizontal, y - boss.pos.y);
+  if (distance < HEART_MIN_DISTANCE - EPSILON || distance > HEART_MAX_DISTANCE + EPSILON) return null;
+  if (!heartSpotClear(ctx, x, y, z)) return null;
+  return { x, y, z };
+}
+
+/**
+ * Picks a free heart spot: up to 12 seeded directions, nearest good one; then a deterministic
+ * sweep of the 2-4 m ring for the nearest good one, else null.
+ * @param {object} ctx
+ * @param {object} boss
+ * @returns {{x: number, y: number, z: number}|null}
+ */
+function pickHeartSpot(ctx, boss) {
+  let best = null;
+  let bestDistance = Infinity;
+  for (let attempt = 0; attempt < HEART_TRIES; attempt++) {
+    const turns = ctx.random();
+    const dir = { x: sinTurns(turns), z: cosTurns(turns) };
+    const distance = HEART_MIN_DISTANCE + ctx.random() * (HEART_MAX_DISTANCE - HEART_MIN_DISTANCE);
+    const spot = heartSpotAt(ctx, boss, boss.pos.x + dir.x * distance, boss.pos.z + dir.z * distance);
+    if (spot === null) continue;
+    const dx = spot.x - boss.pos.x;
+    const dz = spot.z - boss.pos.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestDistance - EPSILON) {
+      best = spot;
+      bestDistance = d2;
+    }
+  }
+  if (best !== null) return best;
+  for (let step = 0; step <= HEART_FALLBACK_STEPS; step++) {
+    const radius = HEART_MIN_DISTANCE
+      + ((HEART_MAX_DISTANCE - HEART_MIN_DISTANCE) * step) / HEART_FALLBACK_STEPS;
+    for (let index = 0; index < HEART_FALLBACK_DIRECTIONS; index++) {
+      const turns = index / HEART_FALLBACK_DIRECTIONS;
+      const x = boss.pos.x + sinTurns(turns) * radius;
+      const z = boss.pos.z + cosTurns(turns) * radius;
+      const spot = heartSpotAt(ctx, boss, x, z);
+      if (spot === null) continue;
+      const dx = spot.x - boss.pos.x;
+      const dz = spot.z - boss.pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistance - EPSILON) {
+        best = spot;
+        bestDistance = d2;
+      }
+    }
+  }
+  return best;
+}
+
+/** Drops one heart pickup for a broken boss stage when the arena has no heart crates. */
+function dropStageHeart(ctx, boss) {
+  if (!dropsStageHearts(ctx)) return;
+  const spot = pickHeartSpot(ctx, boss);
+  if (spot === null) return;
+  const pickup = {
+    id: ctx.newId(),
+    kind: 'heart',
+    pos: { x: spot.x, y: spot.y, z: spot.z },
+    age: 0,
+  };
+  ctx.state.pickups.push(pickup);
+  ctx.emit('pickup_spawned', { pickupId: pickup.id, kind: pickup.kind, pos: { ...pickup.pos } });
+}
+
+/**
  * How hazards scale this tick: 2 for gusts and conveyors after doubleGusts fired and before the boss is down.
  * @param {object} ctx
  * @param {object} hazard
@@ -588,10 +759,12 @@ export function tick(ctx, bossCommand) {
     if (boss.stage >= 3) {
       boss.hp = 0;
       enterPhase(ctx, boss, 'down', null, null);
+      dropStageHeart(ctx, boss);
     } else {
       boss.stage += 1;
       enterPhase(ctx, boss, 'hunt', null, null);
       fireTriggers(ctx, boss, def, aux);
+      dropStageHeart(ctx, boss);
     }
     return;
   }
