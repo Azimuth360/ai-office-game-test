@@ -1,0 +1,105 @@
+// Scene, lights and fog. One key light casts a 1024 shadow map and tracks the
+// camera focus; a hemisphere light provides fill. Fog is recomputed from the
+// camera distance every frame so it stays well outside the playable diorama.
+import * as THREE from 'three';
+import { getTheme } from '../art/themes.js';
+
+/** Minimum distance from the camera focus to the start of fog. */
+export const FOG_BEYOND_FOCUS = 15;
+/** Depth of the fog band after its start. */
+export const FOG_RANGE = 110;
+/** Shadow map resolution, fixed by the rendering budget. */
+export const SHADOW_MAP_SIZE = 1024;
+
+/** Direction from the arena focus towards the key light. */
+const KEY_OFFSET = Object.freeze({ x: 12, y: 16, z: 9 });
+
+const asColor = (value) => new THREE.Color(value);
+
+/**
+ * Creates the renderer scene with its two lights and fog.
+ * @param {{ theme?: import('../art/themes.js').Theme, reducedMotion?: boolean }} [options]
+ */
+export function createScene({ theme = getTheme('graybox'), reducedMotion = false } = {}) {
+  const scene = new THREE.Scene();
+  const hemisphere = new THREE.HemisphereLight(theme.sky, theme.ground, 1.15);
+  hemisphere.name = 'hemisphere';
+
+  const keyLight = new THREE.DirectionalLight(theme.keyLight, 2.2);
+  keyLight.name = 'key';
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  keyLight.shadow.camera.left = -24;
+  keyLight.shadow.camera.right = 24;
+  keyLight.shadow.camera.top = 24;
+  keyLight.shadow.camera.bottom = -24;
+  keyLight.shadow.camera.near = 1;
+  keyLight.shadow.camera.far = 90;
+  keyLight.shadow.bias = -0.0005;
+  keyLight.position.set(KEY_OFFSET.x, KEY_OFFSET.y, KEY_OFFSET.z);
+  keyLight.target.position.set(0, 0, 0);
+  scene.add(hemisphere, keyLight, keyLight.target);
+
+  const fog = new THREE.Fog(theme.fog, 40, 150);
+  scene.fog = fog;
+  scene.background = asColor(theme.sky);
+
+  let currentTheme = theme;
+  let reduced = reducedMotion === true;
+
+  /** Applies a theme's sky, fog and light colours. @param {object} nextTheme */
+  function setTheme(nextTheme) {
+    if (!nextTheme) return;
+    currentTheme = nextTheme;
+    scene.background = asColor(nextTheme.sky);
+    hemisphere.color.set(nextTheme.sky);
+    hemisphere.groundColor.set(nextTheme.ground);
+    keyLight.color.set(nextTheme.keyLight);
+    fog.color.set(nextTheme.fog);
+  }
+
+  /**
+   * Moves the light rig with the camera focus and places fog beyond the pose.
+   * @param {{ focus: {x:number,y:number,z:number}, distance: number }} pose
+   */
+  function update(pose) {
+    if (!pose) return;
+    const focus = pose.focus ?? { x: 0, y: 0, z: 0 };
+    const fx = Number.isFinite(focus.x) ? focus.x : 0;
+    const fy = Number.isFinite(focus.y) ? focus.y : 0;
+    const fz = Number.isFinite(focus.z) ? focus.z : 0;
+    keyLight.position.set(fx + KEY_OFFSET.x, fy + KEY_OFFSET.y, fz + KEY_OFFSET.z);
+    keyLight.target.position.set(fx, fy, fz);
+    keyLight.target.updateMatrixWorld();
+    if (keyLight.shadow?.camera) keyLight.shadow.camera.updateProjectionMatrix();
+    const distance = Number.isFinite(pose.distance) ? Math.max(0, pose.distance) : 0;
+    fog.near = distance + FOG_BEYOND_FOCUS;
+    fog.far = fog.near + FOG_RANGE;
+    if (typeof reduced === 'boolean') keyLight.castShadow = true;
+  }
+
+  function setReducedMotion(on) {
+    reduced = on === true;
+  }
+
+  function dispose() {
+    scene.remove(hemisphere, keyLight, keyLight.target);
+    if (typeof scene.clear === 'function') scene.clear();
+    scene.fog = null;
+  }
+
+  return {
+    scene,
+    keyLight,
+    hemiLight: hemisphere,
+    hemisphere,
+    fog,
+    get theme() { return currentTheme; },
+    setTheme,
+    update,
+    setReducedMotion,
+    dispose,
+  };
+}
+
+export const createRenderScene = createScene;
