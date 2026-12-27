@@ -494,7 +494,9 @@ export function createOnlineScreen(ctx) {
       return;
     }
     stopEvent(event);
-    setCodeFromString(codeString() + text);
+    // A whole code replaces the old one, so a kept code never blocks a new one.
+    const pasted = sanitizeCode(text);
+    setCodeFromString(pasted.length === CODE_LENGTH ? pasted : codeString() + pasted);
   }
 
   /**
@@ -523,6 +525,8 @@ export function createOnlineScreen(ctx) {
    */
   function onCodeKeyDown(event) {
     if (!event) return;
+    // Shortcuts such as Ctrl+V belong to the browser. The paste and input listeners filter what they bring.
+    if (event.ctrlKey === true || event.metaKey === true || event.altKey === true) return;
     const key = typeof event.key === 'string' ? event.key : '';
     const codeName = typeof event.code === 'string' ? event.code : '';
     const isEscape = key === 'Escape' || codeName === 'Escape';
@@ -535,7 +539,7 @@ export function createOnlineScreen(ctx) {
       if (isEscape || isEnter || isBackspace || isChar) stopEvent(event);
       return;
     }
-    if (openingGuard && isConfirmKey) {
+    if (openingGuard && isConfirmKey && !codeComplete()) {
       stopEvent(event);
       openingGuard = false;
       return;
@@ -551,6 +555,8 @@ export function createOnlineScreen(ctx) {
       attemptJoinFromCode();
       return;
     }
+    // With text selected, the browser replaces or deletes it, and onCodeInput filters the result.
+    if ((isBackspace || isChar) && codeInput.selectionStart !== codeInput.selectionEnd) return;
     if (isBackspace) {
       stopEvent(event);
       removeLastCodeChar();
@@ -1039,7 +1045,8 @@ export function createOnlineScreen(ctx) {
       return;
     }
 
-    if (nextPhase !== lastPhase) {
+    // 'playing' and 'stalled' share one view. A short stall must not move the focus or close the leave question.
+    if (nextPhase !== lastPhase && (lastPhase === null || viewForPhase(nextPhase) !== viewForPhase(lastPhase))) {
       lastPhase = nextPhase;
       applyPhase(nextPhase, true);
       return;
