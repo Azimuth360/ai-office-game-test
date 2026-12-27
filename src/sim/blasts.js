@@ -1,9 +1,11 @@
-// S1 blasts: a blast's state and event, then damage to standing players.
-import { BLAST, CHAIN, PLAYER } from '../contracts/constants.js';
+// S1/S3 blasts: chain-linked blast state and event, then damage to standing players.
+import { BLAST, BOMB_MINI, BOMB_PHYSICS, CHAIN, PLAYER } from '../contracts/constants.js';
 import { len2 } from '../contracts/dmath.js';
 import { shockwaveRadiusFor } from '../contracts/battle-rules.js';
 import { isOccluded } from '../contracts/types.js';
 import * as ko from './ko.js';
+import * as chains from './systems/chains.js';
+import { creditFor, launcherOf } from './systems/shockwave.js';
 
 /** Plain-JSON per-blast hit memory in state.aux.blasts. */
 function auxOf(ctx) {
@@ -24,19 +26,23 @@ function auxOf(ctx) {
  */
 export function detonate(ctx, detonation) {
   const id = ctx.newId();
-  const chainId = ctx.newId();
-  const radius = detonation.radius;
+  const ownerId = detonation.ownerId ?? null;
+  const credit = launcherOf(ctx, detonation.id) ?? detonation.ownerId ?? null;
+  const chain = chains.joinChain(ctx, detonation, credit);
+  const radiusScale = Math.min(1 + CHAIN.radiusPerLink * (chain.count - 1), CHAIN.maxRadiusScale);
+  const maxRadius = detonation.variant === 'mini' ? BOMB_MINI.maxBlastRadius : BOMB_PHYSICS.maxBlastRadius;
+  const radius = Math.min(detonation.radius * radiusScale, maxRadius);
   const shockwaveRadius = shockwaveRadiusFor(detonation.variant, detonation.tier, radius);
   const blast = {
     id,
-    ownerId: detonation.ownerId ?? null,
+    ownerId,
     tier: detonation.tier,
     variant: detonation.variant,
     pos: { x: detonation.pos.x, y: detonation.pos.y, z: detonation.pos.z },
     radius,
     shockwaveRadius,
     age: 0,
-    chainId,
+    chainId: chain.id,
   };
   ctx.emit('blast', {
     blastId: id,
@@ -48,9 +54,9 @@ export function detonate(ctx, detonation) {
     shockwaveRadius,
     tier: blast.tier,
     variant: blast.variant,
-    chainId,
-    chainIndex: 1,
-    multiplier: CHAIN.multiplier[1],
+    chainId: chain.id,
+    chainIndex: chain.count,
+    multiplier: chain.multiplier,
   });
   return blast;
 }
@@ -76,6 +82,7 @@ function nearestBodyDistance(point, player) {
  */
 export function hurtPlayers(ctx, blast) {
   const aux = auxOf(ctx);
+  const byId = creditFor(ctx, blast);
   if (ctx.state.blasts.length > 0) {
     for (const key of Object.keys(aux.hits)) {
       const id = Number(key);
@@ -99,7 +106,7 @@ export function hurtPlayers(ctx, blast) {
     hit.push(player.id);
     const amount = blast.tier === 3 && distance <= coreRadius ? 2 : 1;
     ko.hurt(ctx, player, {
-      amount, cause: 'blast', byId: blast.ownerId ?? null, blastId: blast.id, chainId: blast.chainId,
+      amount, cause: 'blast', byId, blastId: blast.id, chainId: blast.chainId,
     });
   }
 }
