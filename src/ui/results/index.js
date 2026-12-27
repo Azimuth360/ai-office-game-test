@@ -230,6 +230,7 @@ export function createResultsScreen(ctx) {
   }
 
   const menu = createMenu(ctx, {
+    className: 'ui-results__actions',
     items: [
       { id: 'rematch', label: 'Rematch', kind: 'action', onConfirm: rematch },
       { id: 'lobby', label: 'Lobby', kind: 'action', onConfirm: toLobby },

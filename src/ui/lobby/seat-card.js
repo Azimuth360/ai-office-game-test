@@ -18,12 +18,30 @@ export const PERK_LABELS = Object.freeze({
   demolitionCharge: 'Demolition Charge',
 });
 
-/** Neutral assist wording: it describes the effect, never a judgement. */
+/** Short neutral assist names shown on lobby cards and value rows. */
 export const ASSIST_LABELS = Object.freeze({
+  handicap: 'Extra challenge',
+  off: 'Standard',
+  light: 'Light',
+  full: 'Full',
+});
+
+/** Full neutral assist descriptions shown as the focused Assist row hint. */
+export const ASSIST_HINTS = Object.freeze({
   handicap: 'Extra challenge',
   off: 'Standard',
   light: 'Extra heart, softer hits',
   full: 'Extra hearts, no self-damage, ledge guard',
+});
+
+/** Readable labels for the registry's camelCase character archetypes. */
+export const ARCHETYPE_LABELS = Object.freeze({
+  bruiser: 'Bruiser',
+  fastPumper: 'Fast pumper',
+  chainTactician: 'Chain tactician',
+  defender: 'Defender',
+  speedster: 'Speedster',
+  heavyDemolition: 'Heavy demolition',
 });
 
 /** Colour choice names for the two palettes. */
@@ -143,8 +161,11 @@ export function createSeatCard(ctx, index, handlers) {
   const root = ctx.el('article', 'ui-seat-card');
   const header = ctx.el('div', 'ui-seat-card__header');
   const seatNode = ctx.el('span', 'ui-seat-card__seat', `Seat ${index + 1}`);
+  const teamBadge = ctx.el('span', 'ui-team-badge');
+  const teamBadgeName = ctx.el('span', 'ui-team-badge__name');
+  teamBadge.appendChild(teamBadgeName);
   const deviceNode = ctx.el('span', 'ui-seat-card__device');
-  header.append(seatNode, deviceNode);
+  header.append(seatNode, teamBadge, deviceNode);
 
   const openBox = ctx.el('div', 'ui-seat-card__open');
   const openPrompt = ctx.el('div', 'ui-seat-card__open-title', 'Press a button to join');
@@ -179,10 +200,8 @@ export function createSeatCard(ctx, index, handlers) {
   const readyLine = ctx.el('div', 'ui-seat-card__line ui-seat-card__ready');
   const botLine = ctx.el('div', 'ui-seat-card__line ui-seat-card__difficulty');
 
-  const teamBadge = ctx.el('span', 'ui-team-badge');
-  const teamBadgeName = ctx.el('span', 'ui-team-badge__name');
-  teamBadge.appendChild(teamBadgeName);
-  teamLine.append(ctx.el('span', '', 'Team: '), teamBadge);
+  const teamNameNode = ctx.el('span', 'ui-seat-card__team-name');
+  teamLine.append(ctx.el('span', '', 'Team: '), teamNameNode);
 
   info.append(perkLine, colourLine, teamLine, assistLine, readyLine, botLine);
   body.append(identity, statsBox, info);
@@ -193,6 +212,40 @@ export function createSeatCard(ctx, index, handlers) {
   let currentKind = 'off';
   let lastOwner = null;
   let lastKind = 'off';
+  let lastItems = [];
+  let currentAssistKey = 'off';
+  let currentStartHint = '';
+
+  /**
+   * Shows the full assist sentence as the Assist row hint only while that row
+   * owns this card's focus. The hint is absolutely placed in the reserved bottom
+   * line by CSS, so showing or hiding it never changes the card height.
+   *
+   * @returns {void}
+   */
+  function syncAssistHint() {
+    const focused = typeof menu.getFocusedItem === 'function' ? menu.getFocusedItem() : null;
+    const focusedId = focused && typeof focused.id === 'string' ? focused.id : '';
+    const showAssist = currentKind === 'human' && focusedId === 'assist';
+    const assistText = showAssist ? (ASSIST_HINTS[currentAssistKey] ?? '') : '';
+    const startText = showAssist ? '' : currentStartHint;
+    let changed = false;
+    for (const item of lastItems) {
+      if (item.id === 'assist' && item.hint !== assistText) {
+        item.hint = assistText;
+        changed = true;
+      }
+      if (item.id === 'start' && item.hint !== startText) {
+        item.hint = startText;
+        changed = true;
+      }
+    }
+    if (changed) menu.refresh();
+  }
+
+  menu.root.addEventListener('click', () => {
+    syncAssistHint();
+  });
 
   root.addEventListener('click', () => {
     if (currentKind === 'off') handlers.onJoin(index);
@@ -224,9 +277,10 @@ export function createSeatCard(ctx, index, handlers) {
     setText(deviceNode, seatDeviceName(kind === 'off' ? null : seat));
 
     const showOpen = kind === 'off';
+    const human = kind === 'human';
     setHidden(openBox, !showOpen);
     setHidden(body, showOpen);
-    setHidden(menu.root, showOpen);
+    setHidden(menu.root, !human);
     if (showOpen) {
       const botFill = Boolean(lobby && lobby.botFill);
       setHidden(openNote, !botFill);
@@ -244,16 +298,28 @@ export function createSeatCard(ctx, index, handlers) {
 
     if (showOpen) {
       menu.setItems([]);
+      lastItems = [];
       lastOwner = null;
+      lastKind = kind;
       return;
     }
+
+    // Bot cards have no menu, so their lines carry the colour, team, assist and
+    // ready values. Human cards repeat those as menu rows and keep only the perk line.
+    const showLines = kind === 'bot';
+    setHidden(colourLine, !showLines);
+    setHidden(teamLine, !showLines);
+    setHidden(assistLine, !showLines);
+    setHidden(readyLine, !showLines);
+    setHidden(perkLine, false);
 
     const classic = Boolean(lobby && lobby.rules && lobby.rules.classicStats);
     const registry = CHARACTER_REGISTRY[seat.charId] ?? null;
     const charId = registry ? seat.charId : 'tuggs';
     const stats = statsFor(charId, classic);
     setText(charNode, CHARACTER_NAMES[charId] ?? String(seat.charId ?? ''));
-    setText(archetypeNode, registry ? registry.archetype : '');
+    const rawArchetype = registry ? registry.archetype : '';
+    setText(archetypeNode, ARCHETYPE_LABELS[rawArchetype] ?? rawArchetype);
     setClass(charNode, 'ui-seat-card__char', true);
     setClass(archetypeNode, 'ui-seat-card__archetype', true);
 
@@ -281,8 +347,10 @@ export function createSeatCard(ctx, index, handlers) {
     setAttribute(teamBadge, 'data-pattern', team.pattern);
     setAttribute(teamBadge, 'data-colour', team.colour);
     setText(teamBadgeName, team.name);
+    setText(teamNameNode, team.name);
 
     const assistKey = Object.hasOwn(ASSIST_LABELS, seat.assist) ? seat.assist : 'off';
+    currentAssistKey = assistKey;
     setText(assistLine, `Assist: ${ASSIST_LABELS[assistKey]}`);
 
     const ready = Boolean(seat.ready);
@@ -300,10 +368,19 @@ export function createSeatCard(ctx, index, handlers) {
       setHidden(botLine, true);
     }
 
+    if (!human) {
+      menu.setItems([]);
+      lastItems = [];
+      lastOwner = null;
+      lastKind = kind;
+      return;
+    }
+
     const startDisabled = !model || model.startConfig === null || model.startConfig === undefined;
     const startHint = startDisabled && typeof handlers.startReason === 'function'
       ? handlers.startReason(lobby)
       : '';
+    currentStartHint = startHint;
     const teamRow = lobby && lobby.teamMode === 'teams'
       ? [{
         id: 'team', label: 'Team', kind: 'value', value: teamInfo(seat.team ?? 0).name,
@@ -347,22 +424,27 @@ export function createSeatCard(ctx, index, handlers) {
     ];
 
     menu.setItems(items);
-    const owner = kind === 'human' ? (seat.deviceId ?? null) : null;
+    lastItems = items;
+    const owner = human ? (seat.deviceId ?? null) : null;
     if (owner !== lastOwner || kind !== lastKind) {
       menu.resetFocus();
       lastOwner = owner;
     }
     lastKind = kind;
+    syncAssistHint();
   }
 
   return {
     root,
     update,
     handleIntent(intent, deviceId) {
-      return menu.handleIntent(intent, deviceId ?? null);
+      const consumed = menu.handleIntent(intent, deviceId ?? null);
+      syncAssistHint();
+      return consumed;
     },
     resetFocus() {
       menu.resetFocus();
+      syncAssistHint();
     },
     getMenu() {
       return menu;

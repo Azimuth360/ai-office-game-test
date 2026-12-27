@@ -91,7 +91,7 @@ test('seat cards show device, character, stats, perk, colour, team badge, assist
   assert.match(first, /Seat 1/);
   assert.ok(first.includes('Gamepad 1'));
   assert.ok(first.includes(CHARACTER_NAMES.tuggs));
-  assert.ok(first.includes(CHARACTER_REGISTRY.tuggs.archetype));
+  assert.ok(first.includes('Bruiser'));
   for (const label of ['Move', 'Bombs', 'Pump', 'Throw', 'Blast', 'Hearts']) {
     assert.ok(first.includes(label), `stat label ${label}`);
   }
@@ -100,7 +100,8 @@ test('seat cards show device, character, stats, perk, colour, team badge, assist
   assert.ok(first.includes('Kettle Guard'));
   assert.ok(first.includes('Colour 1'));
   assert.ok(first.includes('Sun'));
-  assert.ok(first.includes('Assist: Standard'));
+  assert.ok(first.includes('Assist'));
+  assert.ok(first.includes('Standard'));
   assert.ok(first.includes('Ready'));
   const sunBadge = cards[0].querySelector('.ui-team-badge');
   assert.ok(sunBadge.classList.contains('ui-team-badge--sun'));
@@ -112,7 +113,7 @@ test('seat cards show device, character, stats, perk, colour, team badge, assist
   assert.ok(second.includes('Keyboard left'));
   assert.ok(second.includes(CHARACTER_NAMES.pipla));
   assert.ok(second.includes('Moon'));
-  assert.ok(second.includes('Extra hearts, no self-damage, ledge guard'));
+  assert.ok(second.includes('Full'));
   assert.ok(second.includes('Not ready'));
   const moonBadge = cards[1].querySelector('.ui-team-badge');
   assert.ok(moonBadge.classList.contains('ui-team-badge--moon'));
@@ -122,7 +123,7 @@ test('seat cards show device, character, stats, perk, colour, team badge, assist
 
   const third = visibleText(cards[2]);
   assert.ok(third.includes('Keyboard right'));
-  assert.ok(third.includes('Extra heart, softer hits'));
+  assert.ok(third.includes('Light'));
 
   const fourth = visibleText(cards[3]);
   assert.ok(fourth.includes('Press a button to join'));
@@ -154,6 +155,12 @@ test('assist labels describe the effect and never judge the player', () => {
   const expected = {
     handicap: 'Extra challenge',
     off: 'Standard',
+    light: 'Light',
+    full: 'Full',
+  };
+  const hints = {
+    handicap: 'Extra challenge',
+    off: 'Standard',
     light: 'Extra heart, softer hits',
     full: 'Extra hearts, no self-damage, ledge guard',
   };
@@ -163,8 +170,11 @@ test('assist labels describe the effect and never judge the player', () => {
   });
   for (const level of ENUMS.AssistLevel) {
     app.setLobby(makeLobby({ 0: { kind: 'human', deviceId: 'pad:0', assist: level } }));
-    const text = visibleText(app.card(0));
-    assert.ok(text.includes(expected[level]), `assist ${level} wording`);
+    const card = app.card(0);
+    assert.ok(visibleText(itemByLabel(card, 'Assist')).includes(expected[level]), `assist ${level} value`);
+    app.focusCardRow('pad:0', 0, 'Assist');
+    const text = visibleText(card);
+    assert.ok(text.includes(hints[level]), `assist ${level} hint`);
     assert.equal(/easy|weak/i.test(text), false, `assist ${level} wording must be neutral`);
   }
   app.close();

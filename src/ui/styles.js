@@ -473,12 +473,20 @@ export function styleText() {
 
 .ui-results {
   justify-content: center;
+  gap: clamp(0.25rem, 0.9vh, 0.6rem);
+  padding: clamp(0.5rem, 2vh, 1.25rem) clamp(0.75rem, 3vw, 2.25rem);
+  overflow: hidden;
+}
+
+.ui-results .ui-heading {
+  font-size: clamp(1.3rem, 3.4vw, 2.4rem);
 }
 
 .ui-results__winner {
   margin: 0;
-  font-size: clamp(1.3rem, 3.6vw, 2.6rem);
+  font-size: clamp(1.05rem, 2.4vw, 1.8rem);
   font-weight: 800;
+  line-height: 1.1;
   color: var(--fr-accent);
 }
 
@@ -489,9 +497,53 @@ export function styleText() {
   align-items: stretch;
   gap: clamp(0.2rem, 0.7vh, 0.45rem);
   width: min(94vw, 54rem);
-  max-height: 42vh;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: clamp(4rem, 20vh, 12rem);
+  overflow-x: hidden;
   overflow-y: auto;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.ui-results .ui-menu {
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: center;
+  width: min(94vw, 44rem);
+  max-height: none;
+  gap: clamp(0.3rem, 1vw, 0.65rem);
+  padding: 5px;
+  overflow: visible;
+}
+
+.ui-results__actions {
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.ui-results .ui-menu .ui-item {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  height: 48px;
+  min-height: 44px;
+  max-height: 48px;
+  padding: 0 clamp(0.4rem, 1vw, 0.7rem);
+  padding-top: 0;
+  padding-bottom: 0;
+  flex-wrap: nowrap;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  font-size: clamp(0.75rem, 1vw, 0.95rem);
+}
+
+.ui-results .ui-menu .ui-item__label {
+  flex: 0 0 auto;
 }
 
 .ui-result-line,
@@ -525,8 +577,7 @@ export function styleText() {
   color: var(--fr-text-muted);
 }
 
-.ui-online-overlay,
-.ui-prompts {
+.ui-online-overlay {
   position: absolute;
   inset: 0;
   display: flex;
@@ -534,6 +585,18 @@ export function styleText() {
   align-items: center;
   justify-content: center;
   gap: clamp(0.35rem, 1.2vh, 0.8rem);
+  pointer-events: none;
+}
+
+.ui-prompts {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: clamp(0.35rem, 1.2vh, 0.8rem);
+  padding-top: clamp(0.5rem, 2.5vh, 1.5rem);
   pointer-events: none;
 }
 
@@ -567,8 +630,9 @@ export function styleText() {
 
 .ui-lobby {
   justify-content: center;
-  gap: clamp(0.45rem, 1.4vh, 0.9rem);
+  gap: clamp(0.35rem, 1.1vh, 0.75rem);
   padding: clamp(0.5rem, 2vw, 1.5rem);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -580,25 +644,27 @@ export function styleText() {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(0.35rem, 1.1vw, 0.85rem);
-  width: min(96vw, 78rem);
+  width: min(100%, 78rem);
   align-items: stretch;
   pointer-events: none;
 }
 
 .ui-seat-card {
+  position: relative;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: clamp(0.2rem, 0.7vh, 0.5rem);
+  gap: clamp(0.18rem, 0.5vh, 0.35rem);
   min-height: 44px;
   min-width: 44px;
   padding: clamp(0.4rem, 1.2vh, 0.75rem) clamp(0.45rem, 1.2vw, 0.85rem);
+  padding-bottom: calc(clamp(0.4rem, 1.2vh, 0.75rem) + 18px);
   border: 2px solid var(--fr-border);
   border-radius: clamp(0.85rem, 2vw, 1.35rem);
   background: var(--fr-panel);
   color: var(--fr-text);
-  font-size: clamp(0.68rem, 1vw, 0.92rem);
+  font-size: clamp(0.75rem, 1vw, 0.95rem);
   line-height: 1.2;
   text-align: left;
   transition: border-color 140ms ease, background-color 140ms ease;
@@ -622,14 +688,25 @@ export function styleText() {
 
 .ui-seat-card__header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: space-between;
-  gap: clamp(0.15rem, 0.5vw, 0.4rem);
-  min-height: 44px;
+  gap: clamp(0.25rem, 0.5vw, 0.4rem);
+  height: 32px;
+  min-height: 32px;
   padding: 0 clamp(0.15rem, 0.4vw, 0.3rem);
   border-radius: 999px;
+  font-size: clamp(0.75rem, 0.9vw, 0.82rem);
   cursor: pointer;
+}
+
+.ui-seat-card__header .ui-team-badge {
+  flex: 0 0 auto;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 0.45rem;
+  font-size: clamp(0.75rem, 0.9vw, 0.82rem);
+  line-height: 1;
 }
 
 .ui-seat-card__header:focus-visible {
@@ -638,14 +715,23 @@ export function styleText() {
 }
 
 .ui-seat-card__seat {
+  flex: 0 0 auto;
   color: var(--fr-focus);
   font-weight: 900;
   font-size: clamp(0.78rem, 1.25vw, 1.05rem);
+  white-space: nowrap;
 }
 
 .ui-seat-card__device {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--fr-text-muted);
   font-weight: 700;
+  font-size: clamp(0.75rem, 0.9vw, 0.82rem);
+  white-space: nowrap;
+  text-align: right;
+  text-overflow: ellipsis;
 }
 
 .ui-seat-card__open-title {
@@ -657,31 +743,39 @@ export function styleText() {
 .ui-seat-card__open-note {
   color: var(--fr-text-muted);
   font-weight: 700;
-  font-size: clamp(0.68rem, 1.05vw, 0.92rem);
+  font-size: clamp(0.75rem, 1.05vw, 0.92rem);
 }
 
 .ui-seat-card__body {
   display: flex;
   flex-direction: column;
-  gap: clamp(0.18rem, 0.6vh, 0.45rem);
+  gap: clamp(0.15rem, 0.45vh, 0.3rem);
 }
 
 .ui-seat-card__identity {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: clamp(0.15rem, 0.5vw, 0.4rem);
+  line-height: 1.15;
 }
 
 .ui-seat-card__char {
+  flex: 0 0 auto;
   color: var(--fr-text);
   font-weight: 800;
   font-size: clamp(0.78rem, 1.25vw, 1.05rem);
+  white-space: nowrap;
 }
 
 .ui-seat-card__archetype {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--fr-text-muted);
-  font-size: clamp(0.64rem, 0.95vw, 0.86rem);
+  font-size: clamp(0.75rem, 0.95vw, 0.86rem);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .ui-seat-card__stats {
@@ -695,7 +789,8 @@ export function styleText() {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: clamp(0.12rem, 0.4vw, 0.3rem);
-  font-size: clamp(0.6rem, 0.88vw, 0.8rem);
+  font-size: clamp(0.75rem, 0.95vw, 0.85rem);
+  line-height: 1.15;
 }
 
 .ui-stat__label {
@@ -737,12 +832,16 @@ export function styleText() {
 
 .ui-seat-card__line {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  min-width: 0;
   gap: clamp(0.15rem, 0.5vw, 0.35rem);
+  overflow: hidden;
   color: var(--fr-text-muted);
-  font-size: clamp(0.64rem, 0.98vw, 0.88rem);
+  font-size: clamp(0.75rem, 0.98vw, 0.88rem);
   font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .ui-seat-card--ready .ui-seat-card__ready {
@@ -761,42 +860,136 @@ export function styleText() {
   width: 100%;
   max-height: none;
   overflow: visible;
-  gap: clamp(0.12rem, 0.45vh, 0.3rem);
+  gap: 4px;
   padding: 0;
 }
 
 .ui-seat-card__menu .ui-item {
-  gap: clamp(0.2rem, 0.6vw, 0.45rem);
-  padding: clamp(0.28rem, 0.8vh, 0.5rem) clamp(0.4rem, 1vw, 0.7rem);
-  font-size: clamp(0.64rem, 0.95vw, 0.86rem);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.2rem;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  padding: 0 clamp(0.3rem, 0.7vw, 0.5rem);
+  padding-top: 0;
+  padding-bottom: 0;
+  overflow: visible;
+  font-size: clamp(0.75rem, 0.95vw, 0.86rem);
 }
 
-.ui-seat-card__menu .ui-step {
-  padding: 0 clamp(0.25rem, 0.6vw, 0.45rem);
-  font-size: clamp(0.68rem, 0.95vw, 0.86rem);
+.ui-seat-card__menu .ui-item__marker {
+  flex: 0 0 0.9em;
+}
+
+.ui-seat-card__menu .ui-item__label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ui-seat-card__menu .ui-item__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ui-seat-card__menu .ui-item__hint {
-  padding-left: calc(1.15em + clamp(0.2rem, 0.6vw, 0.45rem));
-  font-size: clamp(0.58rem, 0.85vw, 0.76rem);
+  position: absolute;
+  left: clamp(0.45rem, 1.2vw, 0.85rem);
+  right: clamp(0.45rem, 1.2vw, 0.85rem);
+  bottom: 4px;
+  flex: none;
+  height: 18px;
+  padding: 0;
+  overflow: hidden;
+  color: var(--fr-text-muted);
+  font-size: clamp(0.75rem, 0.9vw, 0.82rem);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ui-seat-card__menu .ui-item--disabled .ui-item__hint {
+  color: var(--fr-danger);
+}
+
+.ui-seat-card__menu .ui-step {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: clamp(0.75rem, 0.95vw, 0.86rem);
 }
 
 .ui-lobby__shared-wrap {
-  width: min(92vw, 40rem);
+  width: min(100%, 64rem);
+  overflow-x: hidden;
   pointer-events: none;
 }
 
 .ui-lobby__shared {
   width: 100%;
   flex-direction: row;
+  flex-wrap: nowrap;
+  max-height: none;
+  gap: clamp(0.3rem, 0.8vw, 0.6rem);
+  padding: 6px;
+  overflow-x: hidden;
+  overflow-y: hidden;
 }
 
 .ui-lobby__shared .ui-item {
   flex: 1 1 0;
   width: auto;
   min-width: 0;
+  height: 48px;
+  min-height: 44px;
+  max-height: 48px;
+  padding: 0 clamp(0.4rem, 1vw, 0.7rem);
+  padding-top: 0;
+  padding-bottom: 0;
+  flex-wrap: nowrap;
   justify-content: center;
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: clamp(0.75rem, 1vw, 0.95rem);
+}
+
+.ui-lobby__shared .ui-item__marker {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.ui-lobby__shared .ui-item__label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ui-lobby__shared .ui-item__value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-lobby__shared .ui-item__hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-left: 0;
+  overflow: hidden;
+  font-size: clamp(0.75rem, 0.9vw, 0.82rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ui-team-badge {
@@ -811,7 +1004,7 @@ export function styleText() {
   background-color: var(--fr-panel-raised);
   background-size: 12px 12px;
   color: var(--fr-text);
-  font-size: clamp(0.64rem, 0.98vw, 0.86rem);
+  font-size: clamp(0.75rem, 0.98vw, 0.86rem);
   font-weight: 800;
   line-height: 1.15;
 }
@@ -946,12 +1139,6 @@ export function styleText() {
 @media (max-width: 820px) {
   .ui-lobby__cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ui-lobby__shared {
-    flex-direction: column;
-  }
-  .ui-lobby__shared .ui-item {
-    width: 100%;
   }
   .ui-results__legend {
     grid-template-columns: 1fr;
