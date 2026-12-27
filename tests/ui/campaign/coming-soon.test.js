@@ -2,6 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { campaignRegistry } from '../../../src/campaigns/index.js';
+import { unlockLine } from '../../../src/ui/campaign/format.js';
+import { campaignStyleText } from '../../../src/ui/campaign/styles.js';
 import { createUI } from '../../../src/ui/index.js';
 import { createFakeDom } from '../helpers/fake-dom.js';
 import {
@@ -167,4 +170,18 @@ test('with an empty comingSoon list the list, path and clear screens behave exac
   ]);
   assert.deepEqual(validateCommands(commands), []);
   ui.dispose();
+});
+
+test('every campaign reward has a readable line without its raw key', () => {
+  assert.equal(unlockLine('palette:cinderkettle'), 'New colours: Cinderkettle');
+  assert.equal(unlockLine('campaign:grandwicks-clockloft'), 'New campaign: Grandwicks Clockloft');
+  for (const campaign of campaignRegistry) {
+    for (const stage of campaign.stages) {
+      for (const key of stage.rewards) assert.doesNotMatch(unlockLine(key), /New unlock|\(/, key);
+    }
+  }
+});
+
+test('the campaign screen darkens the arena behind it, like the results screen', () => {
+  assert.match(campaignStyleText(), /\.ui-campaign \{\s*background: var\(--fr-scrim\);/);
 });

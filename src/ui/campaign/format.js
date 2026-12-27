@@ -5,6 +5,8 @@ const KIND_WORDS = Object.freeze({
   character: 'character',
   arena: 'arena',
   preset: 'preset',
+  palette: 'colours',
+  campaign: 'campaign',
 });
 
 const ATTACK_NAMES = Object.freeze({

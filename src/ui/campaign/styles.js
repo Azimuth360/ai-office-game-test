@@ -9,6 +9,7 @@
 export function campaignStyleText() {
   return `
 .ui-campaign {
+  background: var(--fr-scrim);
   justify-content: flex-start;
   align-items: center;
   gap: clamp(0.4rem, 1.2vh, 0.75rem);

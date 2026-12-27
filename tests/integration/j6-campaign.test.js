@@ -437,8 +437,8 @@ function carryCampaign(id, twist) {
 }
 
 test('campaign helpers list boss stages as coming soon only while BOSSES_READY is false', () => {
-  assert.equal(BOSSES_READY, false);
-  const bossIds = comingSoonStages(campaignRegistry);
+  const bossIds = comingSoonStages(campaignRegistry, false);
+  assert.deepEqual(comingSoonStages(campaignRegistry), BOSSES_READY ? [] : bossIds);
   for (const id of ['fuse-4', 'demo-4', 'wick-1', 'wick-2', 'wick-4']) {
     assert.ok(bossIds.includes(id), `missing boss stage ${id}`);
   }
@@ -1001,7 +1001,7 @@ test('pure carry and profile store cover emberCarry and oneWick for crews 1, 2 a
   }
 });
 
-test('battle refuses a start for a coming-soon boss stage and changes nothing', () => {
+test('battle refuses a start for a coming-soon boss stage and changes nothing', { skip: BOSSES_READY }, () => {
   const storage = memoryStorage();
   const control = createFakeMatchFactory();
   const { devices, lobby } = campaignLobby(1);
@@ -1054,6 +1054,24 @@ test('battle refuses a start for a coming-soon boss stage and changes nothing', 
   assert.equal(app.ui.getScreen(), 'hud');
   assert.equal(control.matches.length, createsBefore);
   assert.equal(savedProfile(storage), null);
+  app.battle.dispose();
+});
+
+test('after a stage, Back leads from the path to the list and then to Mode Select, not to the old lobby', () => {
+  const control = createFakeMatchFactory();
+  const { devices, lobby } = campaignLobby(1);
+  const app = createHarness({
+    devices, lobby, factories: control.factory, profileStorage: memoryStorage(),
+  });
+  startCampaignStage(app, 'The Fuse Gauntlet', '1. Garden Party');
+  finishMatch(app, control.matches.at(-1), { cleared: true, ticks: 100, medals: [] });
+  app.press('pad:0', 'back'); // clear screen -> path
+  app.press('pad:0', 'back'); // path -> list
+  assert.equal(app.ui.getScreen(), 'campaign');
+  app.press('pad:0', 'back');
+  assert.equal(app.ui.getScreen(), 'modeSelect');
+  app.press('pad:0', 'back');
+  assert.equal(app.ui.getScreen(), 'title');
   app.battle.dispose();
 });
 

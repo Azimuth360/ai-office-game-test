@@ -138,6 +138,14 @@ export function createCampaignScreen(ctx) {
     if (typeof ctx.notifyCampaignClearLeave === 'function') ctx.notifyCampaignClearLeave();
   }
 
+  /**
+   * Back from the list always means Mode Select. After a stage the router's history still ends
+   * with that stage's lobby, so going one step back would open it again.
+   */
+  function leaveList() {
+    ctx.go('modeSelect');
+  }
+
   /** Finds one campaign by id in the current model. */
   function findCampaign(id) {
     if (typeof id !== 'string') return null;
@@ -180,7 +188,7 @@ export function createCampaignScreen(ctx) {
       id: 'back',
       label: 'Back',
       kind: 'action',
-      onConfirm: () => ctx.back(),
+      onConfirm: leaveList,
     });
     listMenu.setItems(items);
     if (options.resetFocus) {
@@ -546,7 +554,7 @@ export function createCampaignScreen(ctx) {
         return;
       }
       if (intent === 'back') {
-        ctx.back();
+        leaveList();
         return;
       }
       listMenu.handleIntent(intent, deviceId ?? null);

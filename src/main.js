@@ -244,6 +244,15 @@ function start() {
   resize();
   window.addEventListener('resize', resize);
 
+  // Without a match nobody draws, and the canvas would keep the last picture behind the menus.
+  let canvasShown = null;
+  function syncCanvas() {
+    const shown = battle.getMatch() !== null;
+    if (shown === canvasShown) return;
+    canvasShown = shown;
+    canvas.style.visibility = shown ? 'visible' : 'hidden';
+  }
+
   let last = performance.now();
   function frame(now) {
     const dtMs = now - last;
@@ -251,6 +260,7 @@ function start() {
     checkGamepadUnlock();
     try {
       battle.advance(dtMs);
+      syncCanvas();
     } catch (error) {
       showError(getErrorBox(), error, TITLE, true);
       return; // stop the animation loop: an error is final
