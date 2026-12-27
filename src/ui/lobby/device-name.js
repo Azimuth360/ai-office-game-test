@@ -3,6 +3,7 @@
 /**
  * Turns a raw device id into the label players see.
  * pad:0 is Gamepad 1, kb:left and kb:right are keyboards, touch is Touch,
+ * a seat of another computer in the room (peer:0:0) is Online,
  * and any other id is shown exactly as it is.
  *
  * @param {string|null|undefined} deviceId raw device identifier
@@ -15,6 +16,7 @@ export function deviceName(deviceId) {
   if (deviceId === 'kb:right') return 'Keyboard right';
   const pad = /^pad:(\d+)$/.exec(String(deviceId));
   if (pad) return `Gamepad ${Number(pad[1]) + 1}`;
+  if (/^peer:\d+:\d+$/.test(String(deviceId))) return 'Online';
   return String(deviceId);
 }
 

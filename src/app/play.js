@@ -110,6 +110,7 @@ export function createPlay(options = {}) {
   let lastCueFrame = -1;
   let inOnlineFrame = false;
   let deferredLeave = false;
+  let endedRoomShown = false;
 
   /**
    * Plays at most one menu cue for the online game's device intents of this frame.
@@ -240,11 +241,37 @@ export function createPlay(options = {}) {
   }
 
   /**
-   * Keeps online-only UI facts in sync: no campaign screen, current devices, hidden hint.
+   * Leaves a room that has ended (wrong code, relay or host gone) once the player walks away from the
+   * Online screen that told about it. "Try again" and Back only change screens, and without this the
+   * dead room would keep every frame, so the next couch match would never run.
+   *
+   * @returns {void}
+   */
+  function leaveEndedRoom() {
+    const status = isOnlineActive() && typeof online.getStatus === 'function'
+      ? online.getStatus() : null;
+    if (!status || (status.phase !== 'closed' && status.phase !== 'desync')) {
+      endedRoomShown = false;
+      return;
+    }
+    if (ui.getScreen() === 'online') {
+      endedRoomShown = true;
+      return;
+    }
+    if (!endedRoomShown) return;
+    endedRoomShown = false;
+    online.handleCommand({ type: 'online', relay: null, room: null });
+    updateActivity();
+  }
+
+  /**
+   * Keeps online-only UI facts in sync: no ended room behind other screens, no campaign screen,
+   * current devices, hidden hint.
    *
    * @returns {void}
    */
   function syncRoomState() {
+    leaveEndedRoom();
     if (isOnlineActive()) {
       let screen = null;
       try {

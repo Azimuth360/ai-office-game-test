@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createPlay } from '../../src/app/play.js';
+import { deviceName } from '../../src/ui/lobby/device-name.js';
 import { OPTIONS_STORAGE_KEY } from '../../src/ui/options-store.js';
 import {
   FRAME_MS,
@@ -14,6 +15,7 @@ import {
   enterLobbyScreen,
   frame,
   frames,
+  joinRoomViaMenu,
   openOnlineMenu,
   press,
   pressMany,
@@ -630,4 +632,53 @@ test('the host leaves mid-match by Pause Quit and both can start a couch Battle 
   assert.ok(guestLog.length > 0, 'the guest couch match runs');
   assert.equal(guest.audio.music.at(-1), 'battle');
   await closePlayTable(table, apps);
+});
+
+test('Try again and Back on an ended room free the page for a new room or a couch Battle', async () => {
+  const table = createTable({ seed: 211 });
+  const first = addPlayApp(table, { devices: ['pad:0'] });
+  const second = addPlayApp(table, { devices: ['pad:1'] });
+  const apps = [first, second];
+  const hostLeaves = async (host, guest) => {
+    host.play.handleCommand({ type: 'online', relay: null, room: null });
+    await waitFor(table, apps, () => guest.model.net.phase === 'closed', { label: 'closed room' });
+    await frames(table, apps, 5);
+    assert.equal(guest.ui.getScreen(), 'online', 'the reason stays on the screen');
+    assert.equal(guest.model.net.reason, 'host left');
+  };
+  await createRoomViaMenu(table, first, apps, 'pad:0');
+  await joinRoomViaMenu(table, second, apps, 'pad:1', first.model.net.roomCode);
+  await hostLeaves(first, second);
+
+  // Try again, then Create room: a new room opens, and the first player joins it.
+  await press(table, second, apps, 'confirm', 'pad:1');
+  await press(table, second, apps, 'confirm', 'pad:1');
+  await waitFor(table, apps, () => second.model.net.phase === 'lobby', { label: 'new room' });
+  // The host who left still has "You left the room" there, so that player tries again first.
+  first.ui.showScreen('online');
+  await frames(table, apps, 2);
+  await press(table, first, apps, 'confirm', 'pad:0');
+  await press(table, first, apps, 'back', 'pad:0');
+  first.ui.showScreen('title');
+  await joinRoomViaMenu(table, first, apps, 'pad:0', second.model.net.roomCode);
+  await hostLeaves(second, first);
+
+  // Try again, then Back: the couch game has the page again.
+  await press(table, first, apps, 'confirm', 'pad:0');
+  assert.equal(first.ui.getScreen(), 'online');
+  await press(table, first, apps, 'back', 'pad:0');
+  assert.notEqual(first.ui.getScreen(), 'online');
+  assert.equal(first.play.isOnline(), false, 'the ended room is left');
+  if (first.ui.getScreen() !== 'title') await press(table, first, apps, 'back', 'pad:0');
+  const couchMatch = await startCouchBattleViaMenu(table, first, apps, 'pad:0');
+  await frames(table, apps, 12);
+  assert.equal(first.play.getMatch(), couchMatch);
+  assert.ok(first.matchLogs.at(-1).length > 0, 'the couch match runs');
+  assert.equal(first.audio.music.at(-1), 'battle');
+  await closePlayTable(table, apps);
+});
+
+test('a seat of another computer has a readable name', () => {
+  assert.equal(deviceName('peer:0:0'), 'Online');
+  assert.equal(deviceName('peer:12:3'), 'Online');
 });
