@@ -4,13 +4,16 @@ import { PLAYER, SCORE } from '../contracts/constants.js';
 /** Plain-JSON memory in state.aux.ko: last credit and last hurt cause per player. */
 function auxOf(ctx) {
   const { state } = ctx;
-  if (!state.aux.ko || typeof state.aux.ko !== 'object') state.aux.ko = { credit: [], cause: [] };
+  if (!state.aux.ko || typeof state.aux.ko !== 'object') state.aux.ko = { credit: [], cause: [], chainId: [] };
   const aux = state.aux.ko;
   if (!Array.isArray(aux.credit) || aux.credit.length !== state.players.length) {
     aux.credit = state.players.map((_, i) => (aux.credit?.[i] ?? null));
   }
   if (!Array.isArray(aux.cause) || aux.cause.length !== state.players.length) {
     aux.cause = state.players.map((_, i) => (aux.cause?.[i] ?? null));
+  }
+  if (!Array.isArray(aux.chainId) || aux.chainId.length !== state.players.length) {
+    aux.chainId = state.players.map((_, i) => (aux.chainId?.[i] ?? null));
   }
   return aux;
 }
@@ -25,6 +28,7 @@ export function init(ctx) {
   ctx.state.aux.ko = {
     credit: Array.from({ length: count }, () => null),
     cause: Array.from({ length: count }, () => null),
+    chainId: Array.from({ length: count }, () => null),
   };
 }
 
@@ -71,7 +75,9 @@ export function hurt(ctx, player, hit) {
   const cause = hit.cause ?? 'blast';
   player.hearts -= loss;
   player.invulnTicks = PLAYER.invulnTicks;
+  if (aux.cause[player.id] !== null && aux.cause[player.id] !== cause) aux.chainId[player.id] = null;
   aux.cause[player.id] = cause;
+  aux.chainId[player.id] = hit.chainId ?? null;
   if (hitBy !== null) credit(ctx, player, hitBy);
   ctx.emit('player_hurt', {
     playerId: player.id,
@@ -120,6 +126,7 @@ export function resolve(ctx) {
     if (!ringOut && player.hearts > 0) continue;
 
     const cause = ringOut ? 'ringOut' : (aux.cause[player.id] ?? 'blast');
+    const chainId = cause === 'blast' ? (aux.chainId[player.id] ?? null) : null;
     let byId = null;
     const record = aux.credit[player.id];
     if (record && record.byId !== null && record.byId !== player.id) {
@@ -133,6 +140,7 @@ export function resolve(ctx) {
     ctx.setAction(player, 'ko');
     aux.credit[player.id] = null;
     aux.cause[player.id] = null;
+    aux.chainId[player.id] = null;
 
     if (byId !== null) {
       const scorer = state.players[byId];
@@ -144,7 +152,9 @@ export function resolve(ctx) {
         scorer.points += SCORE.bonkKo;
       } else {
         scorer.kos += 1;
-        scorer.points += SCORE.ko;
+        const chain = chainId === null ? null : state.chains.find((c) => c.id === chainId);
+        const multiplier = chain ? chain.multiplier : 1;
+        scorer.points += SCORE.ko * multiplier;
       }
     }
 

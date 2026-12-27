@@ -6,6 +6,8 @@ import * as effective from './effective.js';
 
 const EPSILON = 1e-9;
 const FOOTSTEP_EVERY = Math.max(1, Math.floor(TICK_RATE / 4));
+const ONE_SHOT_TICKS = 12;
+const ONE_SHOT_ACTIONS = ['place', 'grab', 'throw', 'kick', 'cheer'];
 
 /**
  * Advances one standing player for one tick.
@@ -73,13 +75,18 @@ export function move(ctx, player, input) {
   player.grounded = result.grounded;
 
   let action = 'idle';
-  if (stunned) action = 'stunned';
+  if (player.action === 'ko') action = 'ko';
+  else if (stunned) action = 'stunned';
   else if (wasLaunched && !result.grounded) action = 'launched';
-  else if (moving) action = 'run';
+  else if (player.action === 'pump' && player.carryingId !== null && player.pumpTicks > 0) action = 'pump';
+  else if (ONE_SHOT_ACTIONS.includes(player.action) && player.actionTicks < ONE_SHOT_TICKS) {
+    action = player.action;
+  } else if (moving) action = 'run';
   ctx.setAction(player, action);
 
   const walkingNow = len2(player.vel.x, player.vel.z) > EPSILON;
-  if (result.grounded && moving && walkingNow && action === 'run'
+  const canFootstep = action !== 'stunned' && action !== 'ko' && action !== 'launched';
+  if (result.grounded && moving && walkingNow && canFootstep
     && player.actionTicks % FOOTSTEP_EVERY === 0) {
     ctx.emit('footstep', { playerId: player.id, pos: { ...player.pos } });
   }

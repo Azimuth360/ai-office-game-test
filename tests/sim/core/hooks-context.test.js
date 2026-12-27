@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
-} from 'node:fs';
-import os from 'node:os';
+import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -31,19 +28,42 @@ function makeCtx(slots, rulesOver = {}) {
 
 test('createContext names a missing export', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-  const tmp = mkdtempSync(path.join(os.tmpdir(), 'fr-sim-core-'));
+  const simDir = pathToFileURL(path.join(root, 'src', 'sim') + path.sep);
+  const bossUrl = pathToFileURL(path.join(root, 'src', 'sim', 'systems', 'boss.js'));
+  const queryKey = 'sim-core-missing-export';
+  const indexUrl = `${pathToFileURL(path.join(root, 'src', 'sim', 'index.js')).href}?${queryKey}=1`;
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const resolved = nextResolve(specifier, context);
+      let url;
+      try {
+        url = new URL(resolved.url);
+      } catch {
+        return resolved;
+      }
+      if (url.protocol !== 'file:' || !url.pathname.startsWith(simDir.pathname)) return resolved;
+      if (!url.searchParams.has(queryKey)) url.searchParams.set(queryKey, '1');
+      return { ...resolved, url: url.href };
+    },
+    load(url, context, nextLoad) {
+      const loaded = nextLoad(url, context);
+      let parsed;
+      try {
+        parsed = new URL(url);
+      } catch {
+        return loaded;
+      }
+      if (parsed.protocol !== 'file:' || parsed.pathname !== bossUrl.pathname) return loaded;
+      const source = typeof loaded.source === 'string'
+        ? loaded.source
+        : new TextDecoder().decode(loaded.source);
+      const patched = source.replace('export function blockers', 'function blockers');
+      assert.notEqual(patched, source);
+      return { ...loaded, source: patched };
+    },
+  });
   try {
-    cpSync(path.join(root, 'src', 'sim'), path.join(tmp, 'src', 'sim'), { recursive: true });
-    cpSync(path.join(root, 'src', 'contracts'), path.join(tmp, 'src', 'contracts'), { recursive: true });
-    writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
-    const bossFile = path.join(tmp, 'src', 'sim', 'systems', 'boss.js');
-    const original = readFileSync(bossFile, 'utf8');
-    const patched = original.replace('export function blockers', 'function blockers');
-    assert.notEqual(patched, original);
-    writeFileSync(bossFile, patched);
-
-    const tempIndex = path.join(tmp, 'src', 'sim', 'index.js');
-    const { createSim } = await import(pathToFileURL(tempIndex).href);
+    const { createSim } = await import(indexUrl);
     assert.throws(() => createSim(makeConfig()), (error) => {
       assert.ok(error instanceof TypeError);
       assert.match(error.message, /boss\.js/);
@@ -51,7 +71,7 @@ test('createContext names a missing export', async () => {
       return true;
     });
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    hooks.deregister();
   }
 });
 
