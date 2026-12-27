@@ -30,7 +30,12 @@ function assertRealUnlockKey(key, where) {
 
 test('campaignRegistry is frozen, in menu order, and only holds finished campaigns', () => {
   assert.ok(Object.isFrozen(campaignRegistry));
-  assert.deepEqual(campaignRegistry.map((campaign) => campaign.id), ['fuse-gauntlet']);
+  const ids = campaignRegistry.map((campaign) => campaign.id);
+  for (const id of ids) assert.ok(CAMPAIGN_IDS.includes(id), `${id}: not in CAMPAIGN_IDS`);
+  assert.deepEqual(ids, CAMPAIGN_IDS.filter((id) => ids.includes(id)));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.includes('fuse-gauntlet'));
+  assert.ok(ids.includes('demolition-rush'));
   for (const campaign of campaignRegistry) assert.ok(Object.isFrozen(campaign));
 });
 
