@@ -22,12 +22,13 @@ function assertDeepFrozen(value, path) {
   }
 }
 
-/** The stage rules shared by every clockloft stage, with the stage's chaos. */
+/** The stage rules shared by every clockloft stage, with the stage's chaos. Boss stages list no mutators. */
 const stageRules = (chaos) => createMatchRules({
   startHearts: 3,
   suddenDeath: false,
   roundTicks: 36000,
   chaos,
+  mutators: chaos === 0 ? [] : [...ENUMS.MutatorId],
 });
 
 test('Grandwick\'s Clockloft validates as a frozen CampaignDef with the specified fields and stages', () => {

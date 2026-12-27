@@ -55,7 +55,23 @@ function step(sim, state, count = 1) {
   return events;
 }
 
-test('a 9 m/s scrape hits a 2 HP crate once after the fix, and a resting rethrow hits it again', () => {
+test('a fast piece that keeps touching a 2 HP crate hits it once per flight', () => {
+  // Without the per-flight memory each of these hits on two ticks in a row and breaks the crate.
+  for (const [name, pos, vel, grounded] of [
+    ['head-on', at(4, DEBRIS.radius, 0), at(20, 0, 0), true],
+    ['along its side', at(4.3, DEBRIS.radius, 0.7), at(12, 0, 0), true],
+    ['over its top', at(4.2, 1.2, 0), at(10, 0, 0), false],
+  ]) {
+    const { sim, state } = world({ crates: [{ pos: at(5, 0, 0), maxHp: 2 }] });
+    addPiece(state, { pos, vel, grounded });
+    const events = step(sim, state, 30);
+    assert.equal(events.filter((event) => event.type === 'debris_hit').length, 1, name);
+    assert.equal(events.filter((event) => event.type === 'crate_broken').length, 0, name);
+    assert.equal(state.crates[0].hp, 1, name);
+  }
+});
+
+test('a 9 m/s hit cracks a 2 HP crate once, and a resting rethrow hits it again', () => {
   const { sim, state } = world({ crates: [{ pos: at(5, 0, 0), maxHp: 2 }] });
   const piece = addPiece(state, {
     pos: at(4.2, DEBRIS.radius, 0),
@@ -63,11 +79,9 @@ test('a 9 m/s scrape hits a 2 HP crate once after the fix, and a resting rethrow
     grounded: true,
   });
 
-  // Before this card the same scrape emitted debris_hit on tick 1 and tick 2 (2 hits, crate broken).
-  // After the fix the piece may keep touching the crate while it slides away, but only tick 1 counts.
   const scraping = step(sim, state, 8);
   const hits = scraping.filter((event) => event.type === 'debris_hit');
-  assert.equal(hits.length, 1, 'scraping hits: before 2, after 1');
+  assert.equal(hits.length, 1, 'one hit');
   assert.equal(scraping.filter((event) => event.type === 'crate_cracked').length, 1);
   assert.equal(scraping.filter((event) => event.type === 'crate_broken').length, 0);
   const crate = state.crates[0];

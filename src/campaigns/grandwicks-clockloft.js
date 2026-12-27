@@ -1,5 +1,5 @@
 // Grandwick's Clockloft: the third campaign, a boss rush on one wick with no refills.
-import { deepFreeze } from '../contracts/constants.js';
+import { ENUMS, deepFreeze } from '../contracts/constants.js';
 import { createMatchRules } from '../contracts/types.js';
 
 /**
@@ -22,6 +22,8 @@ function stage(over) {
       suddenDeath: false,
       roundTicks: 36000,
       chaos: over.chaos ?? 0,
+      // With a boss and chaos 0 a non-empty list starts one mutator per boss stage. These bosses have none.
+      mutators: over.chaos ? [...ENUMS.MutatorId] : [],
     }),
     bossId: over.bossId ?? null,
     bossSkill: over.bossSkill ?? 0,

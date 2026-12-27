@@ -32,9 +32,10 @@ const markOf = (def, stage) => (stage >= 3 ? 0 : def.stageHp[stage]);
  * @param {string} stageId
  * @param {number} crew
  * @param {number} [seed]
+ * @param {string[]|null} [mutators]   replaces the stage's own mutator list
  * @returns {{sim: object, state: object, spec: object}}
  */
-function buildRealRound(stageId, crew, seed = SEED) {
+function buildRealRound(stageId, crew, seed = SEED, mutators = null) {
   const info = STAGES[stageId];
   const slots = createSlots(Array.from({ length: crew }, () => 'human'));
   const config = deepFreeze({
@@ -47,6 +48,7 @@ function buildRealRound(stageId, crew, seed = SEED) {
     objective: { kind: 'lastStanding', target: 1, clockTicks: 0 },
   });
   const spec = createCampaignRun(config).setupRound(1, base);
+  if (mutators !== null) spec.rules.mutators = [...mutators];
   const sim = createSim({
     seed, arena: spec.arena, slots: spec.slots, rules: spec.rules, boss: spec.boss,
   });
@@ -390,10 +392,26 @@ test('chaos 2 to 3 still runs the ordinary schedule with a boss present', () => 
   }
 });
 
-test('the mutator list is used in its own order, cycling over the three boss stages', () => {
-  const { sim, state, spec } = buildRealRound('wick-4', 1);
-  const list = spec.rules.mutators;
-  assert.ok(list.length >= 3);
+test('One Wick boss stages list no mutators, so a whole fight starts none', () => {
+  for (const stageId of ['wick-1', 'wick-2', 'wick-4']) {
+    const { sim, state, spec } = buildRealRound(stageId, 1);
+    assert.equal(spec.rules.chaos, 0);
+    assert.deepEqual(spec.rules.mutators, [], stageId);
+    const events = [];
+    for (let tick = 1; tick <= 1200; tick++) {
+      const command = state.boss.stage < 2
+        ? bombBoss(state, spec, () => ({ moveX: 0, moveZ: 0, attack: 'slam', targetPos: null })) : null;
+      events.push(...sim.step(neutralFrames(), command));
+    }
+    assert.equal(state.boss.stage, 2, `${stageId}: the first stage broke`);
+    const { warnings, starts } = collectMutatorEvents(events);
+    assert.deepEqual([...warnings, ...starts], [], `${stageId}: no mutator is warned or started`);
+  }
+});
+
+test('the mutator list is used in its own order, one per boss stage', () => {
+  const list = ['greasedFloor', 'moonBoots', 'popcornRain'];
+  const { sim, state, spec } = buildRealRound('wick-4', 1, SEED, list);
   assert.equal(spec.rules.chaos, 0);
   const events = [];
   for (let guard = 0; guard < 3200; guard++) {
