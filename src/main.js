@@ -13,7 +13,7 @@ import { createUI } from './ui/index.js';
 import { createAudio } from './audio/index.js';
 import { createBrowserInput, createBrowserRenderer, readStorage } from './app/browser.js';
 import { showError } from './app/error-box.js';
-import { createBattle } from './app/battle.js';
+import { createPlay } from './app/play.js';
 
 let started = false;
 
@@ -150,12 +150,12 @@ function start() {
     audio = null;
   }
 
-  // Create battle before createUI: createUI can emit option commands while it is still starting.
+  // Create play before createUI: createUI can emit option commands while it is still starting.
   const bridge = createUiBridge();
   const debug = readDebugParam();
   const debugOverlay = document.getElementById('debug-overlay');
   if (debugOverlay) debugOverlay.hidden = !debug;
-  const battle = createBattle({
+  const play = createPlay({
     input,
     renderer,
     ui: bridge.ui,
@@ -167,10 +167,18 @@ function start() {
     bomb: readBombParam(),
     audio,
     profileStorage: readStorage(window),
+    online: {
+      createSeed: () => (Math.random() * 0x100000000) >>> 0,
+      now: () => performance.now(),
+      setTimeout: (...args) => window.setTimeout(...args),
+      clearTimeout: (handle) => window.clearTimeout(handle),
+      WebSocket: window.WebSocket,
+      RTCPeerConnection: window.RTCPeerConnection ?? null,
+    },
   });
 
   if (debug) {
-    window.fuseRiotReplay = () => JSON.stringify(battle.getReplay());
+    window.fuseRiotReplay = () => JSON.stringify(play.getReplay());
   }
 
   /** Unlocks audio from a user gesture. Safe to repeat; a rejected promise is ignored. */
@@ -229,7 +237,7 @@ function start() {
 
   const ui = assertImplements('UI', createUI({
     root,
-    onCommand: (command) => battle.handleCommand(command),
+    onCommand: (command) => play.handleCommand(command),
     storage: readStorage(window),
   }));
   bridge.attach(ui);
@@ -247,7 +255,7 @@ function start() {
   // Without a match nobody draws, and the canvas would keep the last picture behind the menus.
   let canvasShown = null;
   function syncCanvas() {
-    const shown = battle.getMatch() !== null;
+    const shown = play.getMatch() !== null;
     if (shown === canvasShown) return;
     canvasShown = shown;
     canvas.style.visibility = shown ? 'visible' : 'hidden';
@@ -259,7 +267,7 @@ function start() {
     last = now;
     checkGamepadUnlock();
     try {
-      battle.advance(dtMs);
+      play.advance(dtMs);
       syncCanvas();
     } catch (error) {
       showError(getErrorBox(), error, TITLE, true);
