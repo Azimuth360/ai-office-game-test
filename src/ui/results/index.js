@@ -1,0 +1,206 @@
+// Results screen: winner or draw, one line per player, awards and the three actions.
+// enter({ result, view }) tolerates missing or partial data.
+
+import { CHARACTER_NAMES } from '../../contracts/constants.js';
+import { clearChildren, setClass, setHidden, setText } from '../dom.js';
+import { createMenu } from '../menu.js';
+
+const AWARD_LABELS = Object.freeze({
+  mvp: 'MVP',
+  chainBoss: 'Chain Boss',
+  bonkArtist: 'Bonk Artist',
+  edgeLord: 'Edge Lord',
+});
+
+const MEDAL_LABELS = Object.freeze({
+  swift: 'Swift',
+  untouched: 'Untouched',
+  chain: 'Chain',
+  bonk: 'Bonk',
+  wrecker: 'Wrecker',
+});
+
+/**
+ * Character display name for a result player, or a safe fallback.
+ *
+ * @param {object|null} player result player entry
+ * @returns {string} display name
+ */
+function playerName(player) {
+  if (!player || typeof player !== 'object') return 'Player';
+  if (typeof player.charId === 'string' && CHARACTER_NAMES[player.charId]) {
+    return CHARACTER_NAMES[player.charId];
+  }
+  if (typeof player.charId === 'string' && player.charId.length > 0) return player.charId;
+  return Number.isInteger(player.playerId) ? `Player ${player.playerId + 1}` : 'Player';
+}
+
+/**
+ * Finds a player's display name in a result's player list.
+ *
+ * @param {object|null} result MatchResult-shaped object
+ * @param {number} playerId player id
+ * @returns {string} display name
+ */
+function nameForPlayerId(result, playerId) {
+  const players = result && Array.isArray(result.players) ? result.players : [];
+  const entry = players.find((player) => player && player.playerId === playerId);
+  if (entry) return playerName(entry);
+  return Number.isInteger(playerId) ? `Player ${playerId + 1}` : 'Player';
+}
+
+/**
+ * Works out the headline for a result/view pair.
+ *
+ * @param {object|null} result MatchResult-shaped object
+ * @param {object|null} view MatchView-shaped object
+ * @returns {{kind: string, text: string, winnerId: number|null, winnerTeam: number|null}} outcome
+ */
+export function determineOutcome(result, view) {
+  const hasResult = Boolean(result && typeof result === 'object');
+  const hasView = Boolean(view && typeof view === 'object');
+  const winnerId = hasView && Number.isInteger(view.matchWinnerId) ? view.matchWinnerId : null;
+  let winnerTeam = null;
+  if (hasResult && result.winnerTeam !== null && result.winnerTeam !== undefined) {
+    winnerTeam = Number(result.winnerTeam);
+  } else if (hasView && view.matchWinnerTeam !== null && view.matchWinnerTeam !== undefined) {
+    winnerTeam = Number(view.matchWinnerTeam);
+  }
+  if (!Number.isFinite(winnerTeam)) winnerTeam = null;
+  const teamMode = hasView && typeof view.teamMode === 'string' && view.teamMode !== 'ffa';
+
+  if (teamMode && winnerTeam !== null) {
+    return { kind: 'team', text: `Team ${winnerTeam + 1} wins`, winnerId: null, winnerTeam };
+  }
+  if (winnerId !== null) {
+    return {
+      kind: 'player',
+      text: `Winner: ${nameForPlayerId(result, winnerId)}`,
+      winnerId,
+      winnerTeam,
+    };
+  }
+  if (winnerTeam !== null) {
+    return { kind: 'team', text: `Team ${winnerTeam + 1} wins`, winnerId: null, winnerTeam };
+  }
+  if (hasResult && result.cleared === true) {
+    return { kind: 'cleared', text: 'Stage cleared', winnerId: null, winnerTeam: null };
+  }
+  if (hasResult) {
+    return { kind: 'draw', text: 'Draw', winnerId: null, winnerTeam: null };
+  }
+  return { kind: 'none', text: 'No result', winnerId: null, winnerTeam: null };
+}
+
+/**
+ * Builds the results screen.
+ *
+ * @param {object} ctx UI context from router.js
+ * @returns {object} screen factory shape
+ */
+export function createResultsScreen(ctx) {
+  const root = ctx.el('section', 'ui-screen ui-overlay ui-results');
+  const heading = ctx.el('h1', 'ui-heading', 'Results');
+  const winnerNode = ctx.el('h2', 'ui-results__winner');
+  const playersList = ctx.el('div', 'ui-results__lines');
+  const awardsHeading = ctx.el('h2', 'ui-subheading', 'Awards');
+  const awardsList = ctx.el('div', 'ui-results__awards');
+  const medalsNode = ctx.el('div', 'ui-results__empty');
+
+  function render(data) {
+    const payload = data && typeof data === 'object' ? data : {};
+    const result = payload.result && typeof payload.result === 'object' ? payload.result : null;
+    const view = payload.view && typeof payload.view === 'object' ? payload.view : null;
+    const outcome = determineOutcome(result, view);
+
+    setText(winnerNode, outcome.text);
+    setClass(winnerNode, 'ui-results__winner--draw', outcome.kind === 'draw');
+    setClass(winnerNode, 'ui-results__winner--team', outcome.kind === 'team');
+
+    clearChildren(playersList);
+    const players = result && Array.isArray(result.players) ? result.players : [];
+    for (const player of players) {
+      if (!player || typeof player !== 'object') continue;
+      const line = playerName(player) +
+        ` \u2014 Points ${player.points ?? 0}` +
+        ` \u00B7 KOs ${player.kos ?? 0}` +
+        ` \u00B7 Ring-outs ${player.ringOuts ?? 0}` +
+        ` \u00B7 Bonk KOs ${player.bonkKos ?? 0}` +
+        ` \u00B7 Best chain ${player.bestChain ?? 0}`;
+      const isWinner = outcome.kind === 'player' && player.playerId === outcome.winnerId;
+      playersList.appendChild(ctx.el('div', isWinner ? 'ui-result-line ui-result-line--winner' : 'ui-result-line', line));
+    }
+
+    clearChildren(awardsList);
+    const awards = view && Array.isArray(view.awards) ? view.awards : [];
+    let awardCount = 0;
+    for (const award of awards) {
+      if (!award || typeof award !== 'object') continue;
+      const label = AWARD_LABELS[award.award] ?? String(award.award ?? 'Award');
+      const line = `${label}: ${nameForPlayerId(result, award.playerId)}`;
+      awardsList.appendChild(ctx.el('div', 'ui-award-line', line));
+      awardCount += 1;
+    }
+    if (awardCount === 0) {
+      awardsList.appendChild(ctx.el('div', 'ui-results__empty', 'No awards'));
+    }
+
+    const medals = result && Array.isArray(result.medals) ? result.medals : [];
+    if (medals.length > 0) {
+      clearChildren(medalsNode);
+      setText(medalsNode, `Medals: ${medals.map((medal) => MEDAL_LABELS[medal] ?? String(medal)).join(', ')}`);
+      setHidden(medalsNode, false);
+    } else {
+      setText(medalsNode, '');
+      setHidden(medalsNode, true);
+    }
+  }
+
+  function rematch() {
+    ctx.emit({ type: 'restart' });
+    ctx.go('hud');
+  }
+
+  function toLobby() {
+    ctx.emit({ type: 'quit' });
+    ctx.go('lobby');
+  }
+
+  function toTitle() {
+    ctx.emit({ type: 'quit' });
+    ctx.go('title');
+  }
+
+  const menu = createMenu(ctx, {
+    items: [
+      { id: 'rematch', label: 'Rematch', kind: 'action', onConfirm: rematch },
+      { id: 'lobby', label: 'Lobby', kind: 'action', onConfirm: toLobby },
+      { id: 'title', label: 'Title', kind: 'action', onConfirm: toTitle },
+    ],
+  });
+
+  root.append(heading, winnerNode, playersList, awardsHeading, awardsList, medalsNode, menu.root);
+  setHidden(medalsNode, true);
+
+  return {
+    root,
+    enter(data) {
+      menu.resetFocus();
+      render(data);
+    },
+    leave() {
+      clearChildren(playersList);
+      clearChildren(awardsList);
+    },
+    onIntent(intent, deviceId) {
+      if (intent === 'back') {
+        toTitle();
+        return;
+      }
+      menu.handleIntent(intent, deviceId ?? null);
+    },
+    refresh() {},
+  };
+}
+
+export default createResultsScreen;
