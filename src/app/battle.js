@@ -15,6 +15,8 @@ import { updateOverlay } from './overlay.js';
 
 const DEFAULT_SEED = 0x51a7c0de;
 const MINI_DEBUG_COUNT = 999999;
+export const CONTROLS_HINT_TEXT = 'Space, Enter or gamepad A: join and confirm. '
+  + 'In play: move with WASD, arrows or stick, bomb with Space, Enter or A.';
 
 /** A complete PlayerStats loadout for the mini debug option. */
 const MINI_LOADOUT = Object.freeze({
@@ -140,6 +142,7 @@ export function pauseReleaseEvents(tick) {
  *   factories?: Record<string, Function>,
  *   now?: () => number,
  *   overlay?: {textContent: string}|null,
+ *   controlsHint?: {hidden?: boolean, textContent?: string}|null,
  *   getTimeScale?: () => number,
  *   lobby?: object,
  *   bomb?: string|number|null,
@@ -164,6 +167,7 @@ export function createBattle(options = {}) {
     factories: supplied = {},
     now = () => 0,
     overlay = null,
+    controlsHint = null,
     getTimeScale = null,
     lobby: initialLobby = null,
     bomb = null,
@@ -213,19 +217,55 @@ export function createBattle(options = {}) {
   let loadedArena = null;
   let matchEnded = false;
   let disposed = false;
+  /** @type {string[]|null} device list sent to the UI most recently */
+  let sentDevices = null;
+  /** @type {boolean|null} controls hint visibility written most recently */
+  let sentHintVisible = null;
+
+  /**
+   * Shows the controls hint on the title screen only and writes the element when that changes.
+   *
+   * @param {string} screen current screen id
+   * @returns {void}
+   */
+  function syncControlsHint(screen) {
+    if (!controlsHint) return;
+    const visible = screen === 'title';
+    if (visible === sentHintVisible) return;
+    sentHintVisible = visible;
+    controlsHint.hidden = !visible;
+    controlsHint.textContent = CONTROLS_HINT_TEXT;
+  }
+
+  /**
+   * Compares two device lists element by element.
+   *
+   * @param {string[]} left first list
+   * @param {string[]|null} right second list
+   * @returns {boolean} true when both lists contain the same ids in the same order
+   */
+  function sameDevices(left, right) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) {
+      if (left[index] !== right[index]) return false;
+    }
+    return true;
+  }
 
   /**
    * Pushes the current lobby, start config, devices and arena list to the UI.
    *
    * @param {number} [seedValue] seed for the start config
+   * @param {string[]} [devices] current device list, read from input when omitted
    * @returns {void}
    */
-  function refreshLobbyModel(seedValue = currentSeed) {
+  function refreshLobbyModel(seedValue = currentSeed, devices = input.listDevices()) {
     const startConfig = canStart(lobby) ? toMatchConfig(lobby, seedValue) : null;
+    sentDevices = devices;
     ui.setModel({
       lobby,
       startConfig,
-      devices: input.listDevices(),
+      devices,
       arenas: factories.listArenas(),
     });
   }
@@ -365,16 +405,22 @@ export function createBattle(options = {}) {
     const deviceIntents = input.pollDevices();
     if (Array.isArray(deviceIntents) && deviceIntents.length > 0) ui.handleIntents(deviceIntents);
 
-    if (!match) return null;
     const screen = ui.getScreen();
+    syncControlsHint(screen);
+    const devices = input.listDevices();
+    if (!sameDevices(devices, sentDevices)) refreshLobbyModel(currentSeed, devices);
+
+    if (!match) return null;
     if (matchEnded || screen !== 'hud') {
       if (lastFrame) {
         renderer.render({ ...lastFrame, events: [] });
-        updateOverlay(overlay, {
-          tick: lastFrame.curr.tick,
-          medianStepMs: timer ? timer.medianMs() : 0,
-          drawCalls: renderer.getStats().drawCalls,
-        });
+        if (overlay) {
+          updateOverlay(overlay, {
+            tick: lastFrame.curr.tick,
+            medianStepMs: timer ? timer.medianMs() : 0,
+            drawCalls: renderer.getStats().drawCalls,
+          });
+        }
       }
       return lastFrame;
     }
@@ -392,11 +438,13 @@ export function createBattle(options = {}) {
     const view = match.getView();
     ui.handleEvents(frame.events);
     ui.update(frame.curr, view);
-    updateOverlay(overlay, {
-      tick: frame.curr.tick,
-      medianStepMs: timer ? timer.medianMs() : 0,
-      drawCalls: renderer.getStats().drawCalls,
-    });
+    if (overlay) {
+      updateOverlay(overlay, {
+        tick: frame.curr.tick,
+        medianStepMs: timer ? timer.medianMs() : 0,
+        drawCalls: renderer.getStats().drawCalls,
+      });
+    }
 
     if (!matchEnded) {
       const result = match.getResult();
@@ -409,6 +457,7 @@ export function createBattle(options = {}) {
   }
 
   refreshLobbyModel(currentSeed);
+  syncControlsHint(ui.getScreen());
 
   return {
     advance,

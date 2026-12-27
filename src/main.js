@@ -38,6 +38,21 @@ function readBombParam() {
 }
 
 /**
+ * Reads whether the address asks for the debug overlay with ?debug=1.
+ *
+ * @returns {boolean} true only for ?debug=1
+ */
+function readDebugParam() {
+  try {
+    const search = typeof window.location?.search === 'string' ? window.location.search : '';
+    return new URLSearchParams(search).get('debug') === '1';
+  } catch {
+    // A malformed address simply means no debug overlay.
+    return false;
+  }
+}
+
+/**
  * A UI-shaped bridge used while createUI boots. createUI may call onCommand before it returns,
  * so the battle controller and this bridge already exist; model updates wait until the real UI is ready.
  *
@@ -95,6 +110,9 @@ function start() {
 
   // Create battle before createUI: createUI can emit option commands while it is still starting.
   const bridge = createUiBridge();
+  const debug = readDebugParam();
+  const debugOverlay = document.getElementById('debug-overlay');
+  if (debugOverlay) debugOverlay.hidden = !debug;
   const battle = createBattle({
     input,
     renderer,
@@ -102,7 +120,8 @@ function start() {
     seedSource: () => (Math.random() * 0x100000000) >>> 0,
     factories,
     now: () => performance.now(),
-    overlay: document.getElementById('debug-overlay'),
+    overlay: debug ? debugOverlay : null,
+    controlsHint: document.getElementById('controls-hint'),
     bomb: readBombParam(),
   });
 
