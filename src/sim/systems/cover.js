@@ -5,6 +5,7 @@ import { coverDamageFor } from '../../contracts/battle-rules.js';
 import { cosTurns, len2, sinTurns } from '../../contracts/dmath.js';
 import { boxDistanceXZ, groundHeightAt, isOccluded, solidBoxAt } from '../../contracts/types.js';
 import { PLAYER_SHAPE, moveBody } from '../collision.js';
+import * as effective from '../effective.js';
 import * as ko from '../ko.js';
 import { creditFor } from './shockwave.js';
 
@@ -33,7 +34,7 @@ function sphereHitsCrate(center, radius, crate) {
  * @returns {void}
  */
 export function hit(ctx, blast) {
-  const damage = coverDamageFor('crate', blast.variant, blast.tier, 1);
+  const damage = coverDamageFor('crate', blast.variant, effective.coverTier(ctx, blast), 1);
   if (!(damage > 0)) return;
   const ownerId = blast.ownerId ?? null;
   for (const crate of ctx.state.crates) {
@@ -67,7 +68,7 @@ export function hit(ctx, blast) {
     if (def.coverClass !== 'light' && def.coverClass !== 'heavy') continue;
     if (def.kind === 'bridge' || def.kind === 'crumble') continue;
     if (solid.stage !== 'intact' && solid.stage !== 'cracked') continue;
-    const solidDamage = coverDamageFor(def.coverClass, blast.variant, blast.tier, count);
+    const solidDamage = coverDamageFor(def.coverClass, blast.variant, effective.coverTier(ctx, blast), count);
     if (!(solidDamage > 0)) continue;
     const point = nearestPoint(def, blast.pos);
     if (distance3(blast.pos, point) > blast.radius) continue;

@@ -1,6 +1,7 @@
 // S4 power-ups: crates drop their loot, standing players take it, and effects apply to their stats.
 import { PLAYER } from '../../contracts/constants.js';
 import { len2 } from '../../contracts/dmath.js';
+import * as effective from '../effective.js';
 import * as curses from './curses.js';
 
 const PICKUP_RADIUS = 0.4; // metres around a pickup's position
@@ -51,7 +52,7 @@ function grant(ctx, player, kind) {
       stats.speed = Math.min(stats.speed + 1, PLAYER.maxSpeedUps);
       break;
     case 'heart':
-      player.hearts = Math.max(player.hearts, Math.min(player.hearts + 1, PLAYER.maxHearts));
+      player.hearts = Math.max(player.hearts, Math.min(player.hearts + 1, effective.maxHearts(ctx, player)));
       break;
     case 'kick':
       stats.kick = true;

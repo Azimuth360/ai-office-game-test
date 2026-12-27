@@ -13,7 +13,7 @@ import { dangerSources } from '../../../src/ai/boss/index.js';
 import { addBomb, at, cellOn, flatArena, stateOf } from '../helpers/nav-fixtures.js';
 
 const MOSS = getArena('mossgear');
-const RULES = () => createMatchRules({ chaos: 0, startHearts: 3 });
+const RULES = () => createMatchRules({ chaos: 0, startHearts: 3, classicStats: true });
 
 function makeBots(slots, arena, difficultyOverride = null) {
   return slots.map((slot, id) => (slot.kind === 'bot'
@@ -52,7 +52,7 @@ test('bot-only battle with chaos 0 has a KO within 5,400 ticks in most seeds', (
   let seedsWithKo = 0;
   for (let seed = 1; seed <= 10; seed++) {
     const slots = createSlots(['bot', 'bot', 'bot', 'bot'], 'hard');
-    const sim = createSim({ seed, arena: MOSS, slots, rules: createMatchRules({ chaos: 0 }), boss: null });
+    const sim = createSim({ seed, arena: MOSS, slots, rules: createMatchRules({ chaos: 0, classicStats: true }), boss: null });
     const bots = makeBots(slots, MOSS);
     let koTick = null;
     for (let t = 0; t < 5400; t++) {
@@ -71,7 +71,7 @@ test('bot-only battle with chaos 0 has a KO within 5,400 ticks in most seeds', (
 test('two instances with the same seed and states return equal frames', () => {
   const run = () => {
     const slots = createSlots(['bot', 'bot', 'bot', 'bot'], 'normal');
-    const sim = createSim({ seed: 99, arena: MOSS, slots, rules: createMatchRules({ chaos: 0 }), boss: null });
+    const sim = createSim({ seed: 99, arena: MOSS, slots, rules: createMatchRules({ chaos: 0, classicStats: true }), boss: null });
     const bots = makeBots(slots, MOSS);
     const frames = [];
     for (let t = 0; t < 420; t++) {

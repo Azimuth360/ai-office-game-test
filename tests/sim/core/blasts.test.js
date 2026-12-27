@@ -16,7 +16,7 @@ function contextFor(slots, over = {}) {
     seed: 1,
     arena: makeArena(),
     slots,
-    rules: createMatchRules({ chaos: 0, startHearts: 3, ...over }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true, ...over }),
     boss: null,
   };
   const state = createInitialState(config);

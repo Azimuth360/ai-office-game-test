@@ -38,7 +38,7 @@ export function simWith({ arena = makeArena(), players = 1, startHearts = 3, rul
     seed: 0x51a7c0de,
     arena,
     slots,
-    rules: createMatchRules({ chaos: 0, startHearts, ...rules }),
+    rules: createMatchRules({ chaos: 0, startHearts, classicStats: true, ...rules }),
     boss: null,
   });
 }

@@ -16,7 +16,7 @@ function onePlayer(rulesOver = {}, loadout = null) {
   if (loadout) slots[0].loadout = { ...loadout };
   return createSim(makeConfig({
     slots,
-    rules: createMatchRules({ chaos: 0, startHearts: 3, ...rulesOver }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true, ...rulesOver }),
   }));
 }
 
@@ -77,7 +77,7 @@ test('the bomb limit holds and frees up after detonation', () => {
 test('forty due bombs respect the 32 active blast cap and all still explode', () => {
   const sim = createSim(makeConfig({
     slots: createSlots([]),
-    rules: createMatchRules({ chaos: 0 }),
+    rules: createMatchRules({ chaos: 0, classicStats: true }),
   }));
   const state = sim.getState();
   for (let i = 0; i < 40; i++) {
@@ -117,7 +117,7 @@ test('stats, rules.startTier and overcharge shape bomb tier, radius and limit', 
   };
   const sim = createSim(makeConfig({
     slots,
-    rules: createMatchRules({ chaos: 0, startHearts: 3, startTier: 2 }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, startTier: 2, classicStats: true }),
   }));
   const press = neutral();
   press[0] = createInputFrame({ pressed: BUTTON.BOMB });
@@ -132,7 +132,7 @@ test('stats, rules.startTier and overcharge shape bomb tier, radius and limit', 
 
   const over = createSim(makeConfig({
     slots: createSlots(['human']),
-    rules: createMatchRules({ chaos: 0, startHearts: 3, startTier: 1 }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, startTier: 1, classicStats: true }),
   }));
   over.getState().players[0].overchargeTicks = CHAIN.overchargeTicks;
   over.step(press);

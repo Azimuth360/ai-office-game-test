@@ -30,7 +30,7 @@ export function bombSim({ players = 2, loadouts = [], rules = {}, arena = null }
   return createSim(makeConfig({
     arena: arena ?? makeArena(),
     slots,
-    rules: createMatchRules({ chaos: 0, startHearts: 3, ...rules }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true, ...rules }),
   }));
 }
 

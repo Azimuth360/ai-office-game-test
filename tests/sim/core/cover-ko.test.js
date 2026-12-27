@@ -17,7 +17,7 @@ function twoPlayers(over = {}) {
   slots[1].team = 1;
   return createSim(makeConfig({
     slots,
-    rules: createMatchRules({ chaos: 0, startHearts: 3, ...over }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true, ...over }),
   }));
 }
 
@@ -36,7 +36,7 @@ function dropBomb(sim, ownerId, pos, tier = 1) {
 test('a 1 HP crate breaks in one blast and awards SCORE.crate', () => {
   const sim = createSim(makeConfig({
     slots: createSlots(['human']),
-    rules: createMatchRules({ chaos: 0, startHearts: 3 }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true }),
   }));
   const state = sim.getState();
   state.players[0].pos = { x: -12, y: 0, z: -12 };
@@ -55,7 +55,7 @@ test('a 1 HP crate breaks in one blast and awards SCORE.crate', () => {
 test('a 2 HP crate cracks first and breaks on the second blast', () => {
   const sim = createSim(makeConfig({
     slots: createSlots(['human']),
-    rules: createMatchRules({ chaos: 0, startHearts: 3 }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true }),
   }));
   const state = sim.getState();
   state.players[0].pos = { x: -12, y: 0, z: -12 };
@@ -147,7 +147,7 @@ test('self ring-out gives nobody points', () => {
 test('a self blast KO gives nobody points', () => {
   const sim = createSim(makeConfig({
     slots: createSlots(['human']),
-    rules: createMatchRules({ chaos: 0, startHearts: 1 }),
+    rules: createMatchRules({ chaos: 0, startHearts: 1, classicStats: true }),
   }));
   const state = sim.getState();
   state.players[0].pos = { x: 0, y: 0, z: 0 };

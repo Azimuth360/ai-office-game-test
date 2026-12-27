@@ -1,5 +1,6 @@
 // S2 carrying and handling: grab, air catch, pump, overcook, throw, kick, bomb hop and drops.
-import { BOMB, BOMB_MINI, BONK, BUTTON, PLAYER } from '../../contracts/constants.js';
+import { ASSIST, BOMB, BOMB_MINI, BONK, BUTTON, PLAYER } from '../../contracts/constants.js';
+import { statsFor } from '../../contracts/battle-rules.js';
 import { cosTurns, len2, norm2 } from '../../contracts/dmath.js';
 import { boxDistanceXZ } from '../../contracts/types.js';
 import { ballShape, groundAt, moveBody, syncWorld } from '../collision.js';
@@ -14,8 +15,9 @@ const radiusOf = (bomb) => (bomb.variant === 'mini' ? BOMB_MINI.radius : BOMB.ra
 /** Plain-JSON per-round memory. `kicked` holds bombs that may slide without traction until they hit something. */
 function auxOf(ctx) {
   const { aux } = ctx.state;
-  if (!aux.hold || typeof aux.hold !== 'object') aux.hold = { kicked: [] };
+  if (!aux.hold || typeof aux.hold !== 'object') aux.hold = { kicked: [], pump: [] };
   if (!Array.isArray(aux.hold.kicked)) aux.hold.kicked = [];
+  if (!Array.isArray(aux.hold.pump)) aux.hold.pump = [];
   return aux.hold;
 }
 
@@ -25,7 +27,35 @@ function auxOf(ctx) {
  * @returns {void}
  */
 export function init(ctx) {
-  ctx.state.aux.hold = { kicked: [] };
+  ctx.state.aux.hold = { kicked: [], pump: [] };
+}
+
+/**
+ * Forgets the fractional pump progress of a player's carried bomb.
+ * @param {object} ctx
+ * @param {object} player
+ * @returns {void}
+ */
+function clearPump(ctx, player) {
+  const aux = auxOf(ctx);
+  aux.pump = aux.pump.filter((record) => record.playerId !== player.id);
+}
+
+/**
+ * The pump fraction record for the bomb in a player's hands, replacing one left by another bomb.
+ * @param {object} ctx
+ * @param {object} player
+ * @param {object} bomb
+ * @returns {{playerId: number, bombId: number, fraction: number}}
+ */
+function pumpRecord(ctx, player, bomb) {
+  const aux = auxOf(ctx);
+  const existing = aux.pump.find((record) => record.playerId === player.id);
+  if (existing && existing.bombId === bomb.id) return existing;
+  aux.pump = aux.pump.filter((record) => record.playerId !== player.id);
+  const record = { playerId: player.id, bombId: bomb.id, fraction: 0 };
+  aux.pump.push(record);
+  return record;
 }
 
 /**
@@ -123,7 +153,8 @@ function findGrabTarget(ctx, player) {
  */
 function aimDirection(ctx, player) {
   const facing = norm2(player.facing.x, player.facing.z);
-  const limit = cosTurns(BOMB.aimAssistDeg / 360);
+  const assist = ASSIST[player.assist] ?? ASSIST.off;
+  const limit = cosTurns(assist.aimAssistDeg / 360);
   let best = null;
   let bestDistance = Infinity;
   for (const rival of ctx.standing()) {
@@ -151,10 +182,11 @@ function aimDirection(ctx, player) {
  * @returns {{x: number, y: number, z: number}}
  */
 function throwVelocity(ctx, player, bomb) {
+  const force = statsFor(player.charId, ctx.rules.classicStats).throwForce;
   const aim = aimDirection(ctx, player);
   const dir = aim ?? norm2(player.facing.x, player.facing.z);
-  const speed = bomb.variant === 'mini' ? BOMB_MINI.throwSpeed : BOMB.throwSpeed[bomb.tier - 1];
-  const up = bomb.variant === 'mini' ? BOMB_MINI.throwUp : BOMB.throwUp[bomb.tier - 1];
+  const speed = (bomb.variant === 'mini' ? BOMB_MINI.throwSpeed : BOMB.throwSpeed[bomb.tier - 1]) * force;
+  const up = (bomb.variant === 'mini' ? BOMB_MINI.throwUp : BOMB.throwUp[bomb.tier - 1]) * force;
   return { x: dir.x * speed, y: up, z: dir.z * speed };
 }
 
@@ -169,6 +201,7 @@ function throwVelocity(ctx, player, bomb) {
 function pumpTick(ctx, player, bomb, input) {
   const held = ((input && input.held ? input.held : 0) & BUTTON.PUMP) !== 0;
   if (bomb.variant !== 'standard') {
+    clearPump(ctx, player);
     if (player.action === 'pump') ctx.setAction(player, 'idle');
     return;
   }
@@ -177,6 +210,24 @@ function pumpTick(ctx, player, bomb, input) {
     if (player.stats.megaCore === true) {
       player.stats.megaCore = false;
       player.pumpTicks = Math.max(player.pumpTicks, BOMB.pumpTicks[2]);
+      clearPump(ctx, player);
+    } else if (player.pumpTicks < BOMB.pumpTicks[2]) {
+      const pump = statsFor(player.charId, ctx.rules.classicStats).pump;
+      const record = pumpRecord(ctx, player, bomb);
+      let total = record.fraction + pump;
+      const whole = Math.floor(total + EPSILON);
+      if (whole > 0) {
+        const cap = BOMB.pumpTicks[2];
+        if (player.pumpTicks + whole >= cap) {
+          player.pumpTicks = cap;
+          total = 0;
+        } else {
+          player.pumpTicks += whole;
+          total -= whole;
+        }
+      }
+      if (Math.abs(total) < EPSILON) total = 0;
+      record.fraction = total;
     } else {
       player.pumpTicks += 1;
     }
@@ -214,6 +265,7 @@ function grabBomb(ctx, player, bomb) {
   const caughtInAir = bomb.phase === 'airborne';
   bonk.endFlight(ctx, bomb);
   clearKicked(ctx, bomb);
+  clearPump(ctx, player);
   bomb.phase = 'carried';
   bomb.carrierId = player.id;
   bomb.vel.x = 0;
@@ -252,6 +304,7 @@ function throwBomb(ctx, player, bomb) {
 
   player.carryingId = null;
   player.pumpTicks = 0;
+  clearPump(ctx, player);
   bomb.carrierId = null;
   bomb.phase = 'airborne';
   const velocity = throwVelocity(ctx, player, bomb);
@@ -284,6 +337,7 @@ export function act(ctx, player, input) {
     pumpTick(ctx, player, carried, input);
     return;
   }
+  clearPump(ctx, player);
   if (player.carryingId === null && ctx.pressed(player, BUTTON.GRAB)) {
     const target = findGrabTarget(ctx, player);
     if (target !== null && ctx.consume(player, BUTTON.GRAB)) grabBomb(ctx, player, target);
@@ -370,6 +424,7 @@ function dropCarried(ctx, player) {
   const bomb = bombOf(ctx, player.carryingId);
   player.carryingId = null;
   player.pumpTicks = 0;
+  clearPump(ctx, player);
   if (bomb === null || bomb.carrierId !== player.id) return;
   bomb.carrierId = null;
   bonk.endFlight(ctx, bomb);

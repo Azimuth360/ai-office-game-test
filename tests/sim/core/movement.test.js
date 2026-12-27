@@ -12,7 +12,7 @@ const oneHuman = () => createSlots(['human']);
 function singleSim(pos) {
   const sim = createSim(makeConfig({
     slots: oneHuman(),
-    rules: createMatchRules({ chaos: 0, startHearts: 3 }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true }),
   }));
   const player = sim.getState().players[0];
   player.pos = { ...pos };
@@ -123,7 +123,7 @@ test('no tunnelling through a 0.3 m wall at 18 m/s for the player and every bomb
   {
     const sim = createSim(makeConfig({
       slots: oneHuman(),
-      rules: createMatchRules({ chaos: 0, startHearts: 3 }),
+      rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true }),
     }));
     const state = sim.getState();
     const player = state.players[0];
@@ -148,7 +148,7 @@ test('no tunnelling through a 0.3 m wall at 18 m/s for the player and every bomb
   for (const bombDef of bombs) {
     const sim = createSim(makeConfig({
       slots: createSlots([]),
-      rules: createMatchRules({ chaos: 0 }),
+      rules: createMatchRules({ chaos: 0, classicStats: true }),
     }));
     const state = sim.getState();
     const bomb = {

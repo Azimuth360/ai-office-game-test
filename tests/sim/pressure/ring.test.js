@@ -255,7 +255,7 @@ test('eight players pressing all buttons give equal hashes for the same seed', (
       const slots = createSlots(Array.from({ length: 8 }, () => 'human'));
       const sim = createSim({
         seed: 0x1234abcd, arena, slots,
-        rules: createMatchRules({ chaos: 0, startHearts: 3, roundTicks: 600 }),
+        rules: createMatchRules({ chaos: 0, startHearts: 3, roundTicks: 600, classicStats: true }),
         boss: null,
       });
       const hashes = [];
@@ -280,7 +280,7 @@ test('one full round on each real arena with eight players using all buttons is 
     const slots = createSlots(Array.from({ length: 8 }, () => 'human'));
     const sim = createSim({
       seed: 0x51a7c0de, arena, slots,
-      rules: createMatchRules({ chaos: 0, startHearts: 3, roundTicks }),
+      rules: createMatchRules({ chaos: 0, startHearts: 3, roundTicks, classicStats: true }),
       boss: null,
     });
     const state = sim.getState();

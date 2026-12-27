@@ -58,7 +58,7 @@ export function hit(ctx, blast) {
   if (blast.variant === 'mini') return;
   const chain = ctx.state.chains.find((candidate) => candidate.id === blast.chainId);
   const count = chain ? chain.count : 1;
-  const ticks = effective.bridgeWarnTicks(ctx, coverTierFor(blast.tier, count));
+  const ticks = effective.bridgeWarnTicks(ctx, coverTierFor(effective.coverTier(ctx, blast), count));
   if (!(ticks > 0)) return;
   const aux = auxOf(ctx);
   const byId = creditFor(ctx, blast);

@@ -1,10 +1,19 @@
 // S1: the one place where every number a perk, curse, assist, mutator or preset may change is computed.
 // S1 uses the base rules plus player stats, rules.startTier and overcharge. Later cards edit only this file.
-import { BOMB, BOMB_MINI, BONK, BRIDGE, CHAIN, GRAVITY, PLAYER } from '../contracts/constants.js';
-import { blastRadiusFor } from '../contracts/battle-rules.js';
+import { ASSIST, BOMB, BOMB_MINI, BONK, BRIDGE, CHAIN, GRAVITY, PERKS, PLAYER } from '../contracts/constants.js';
+import { blastRadiusFor, perkFor, statsFor } from '../contracts/battle-rules.js';
+import { len2 } from '../contracts/dmath.js';
 
 const SLOWPOKE_SPEED_FACTOR = 0.5;
 const LEAKY_FUSE_FACTOR = 0.5;
+const EPSILON = 1e-9;
+
+/** True for a PlayerState, and false for bombs, debris and other bodies that also carry an id. */
+function isPlayerState(subject) {
+  return subject !== null && typeof subject === 'object'
+    && typeof subject.charId === 'string'
+    && subject.stats !== null && typeof subject.stats === 'object';
+}
 
 /** Resolves a player state from a player, a bomb's owner or null. @returns {object|null} */
 function playerOf(ctx, subject) {
@@ -18,16 +27,34 @@ function playerOf(ctx, subject) {
 const isBomb = (subject) => subject !== null && typeof subject === 'object'
   && typeof subject.tier === 'number' && typeof subject.variant === 'string';
 
+/** Character stats for a player, honouring Classic Stats. */
+function statsOf(ctx, player) {
+  return player ? statsFor(player.charId, ctx.rules.classicStats) : null;
+}
+
+/** The assist table entry for a player. */
+function assistOf(player) {
+  return ASSIST[player.assist] ?? ASSIST.off;
+}
+
+/** Private perk memory, made by perks.init. */
+function perksAux(ctx) {
+  const aux = ctx.state.aux;
+  return aux && aux.perks && typeof aux.perks === 'object' ? aux.perks : null;
+}
+
 /**
- * Walking speed in m/s for a player, including overcharge and the carry penalty of a held bomb.
+ * Walking speed in m/s for a player, including character move, assist, overcharge and carry penalty.
  * @param {object} ctx
  * @param {object} player
  * @returns {number}
  */
 export function speed(ctx, player) {
   const p = playerOf(ctx, player);
+  const stats = statsOf(ctx, p);
   const ups = p ? Math.min(p.stats.speed ?? 0, PLAYER.maxSpeedUps) : 0;
-  let value = PLAYER.speed + ups * PLAYER.speedPerUp;
+  let value = (PLAYER.speed + ups * PLAYER.speedPerUp) * (stats ? stats.move : 1);
+  if (p) value *= assistOf(p).speed;
   if (p && p.overchargeTicks > 0) value *= CHAIN.overchargeSpeed;
   if (p && p.carryingId !== null) {
     const bomb = ctx.state.bombs.find((b) => b.id === p.carryingId);
@@ -51,21 +78,41 @@ export function acceleration(ctx, subject) {
 
 /**
  * Ground deceleration (traction) in m/s^2. Also used by sliding bombs.
+ * A bomb pulled by a lodestone this tick has no traction, so the pull can move it.
  * @param {object} ctx
  * @param {object} subject   a player or a bomb
  * @returns {number}
  */
 export function traction(ctx, subject) {
+  if (isBomb(subject)) {
+    const pulled = perksAux(ctx)?.pulled;
+    if (Array.isArray(pulled) && pulled.includes(subject.id)) return 0;
+  }
   return PLAYER.decel;
 }
 
 /**
- * Downward acceleration in m/s^2.
+ * Downward acceleration in m/s^2 for a player, or a bomb or debris piece.
+ * Dob's parasol scales only her own fall gravity.
  * @param {object} ctx
- * @param {object} subject   a player or a bomb
+ * @param {object} subject   a player, a bomb or debris
  * @returns {number}
  */
 export function gravity(ctx, subject) {
+  if (!isPlayerState(subject)) return GRAVITY;
+  const drift = perksAux(ctx)?.drift;
+  if (subject.grounded === true) {
+    if (Array.isArray(drift)) {
+      const index = drift.findIndex((entry) => entry.playerId === subject.id);
+      if (index !== -1) drift.splice(index, 1);
+    }
+    return GRAVITY;
+  }
+  if (subject.vel && subject.vel.y > 0) return GRAVITY;
+  if (Array.isArray(drift)) {
+    const entry = drift.find((d) => d.playerId === subject.id);
+    if (entry && ctx.state.tick <= entry.untilTick) return GRAVITY * PERKS.parasolDrift.gravityScale;
+  }
   return GRAVITY;
 }
 
@@ -130,13 +177,34 @@ export function bombLimit(ctx, player) {
 }
 
 /**
+ * Maximum hearts for a player: character cap plus assist, never above PLAYER.maxHearts.
+ * @param {object} ctx
+ * @param {object} player
+ * @returns {number}
+ */
+export function maxHearts(ctx, player) {
+  const p = playerOf(ctx, player);
+  if (!p) return PLAYER.maxHearts;
+  const stats = statsOf(ctx, p);
+  return Math.min(PLAYER.maxHearts, stats.maxHearts + assistOf(p).heartsDelta);
+}
+
+/**
  * Whether walking is refused at a ledge for this player.
+ * A launched player may slide or fall off until grounded again, while falling at walking speed or less.
  * @param {object} ctx
  * @param {object} player
  * @returns {boolean}
  */
 export function ledgeGuard(ctx, player) {
-  return false;
+  const p = playerOf(ctx, player);
+  if (!p || !assistOf(p).ledgeGuard) return false;
+  const launched = perksAux(ctx)?.launched;
+  if (Array.isArray(launched) && launched.includes(p.id) && !p.grounded) {
+    const speed = len2(p.vel.x, p.vel.z);
+    if (p.vel.y <= 0 && speed <= PLAYER.speed + EPSILON) return false;
+  }
+  return true;
 }
 
 /**
@@ -161,7 +229,26 @@ export function blastRadius(ctx, subject, tier, variant) {
     variantValue = variant ?? 'standard';
   }
   const fireUps = p ? Math.min(p.stats.fire ?? 0, PLAYER.maxFireUps) : 0;
-  return blastRadiusFor({ variant: variantValue, tier: tierValue, fireUps });
+  const blastDelta = p ? statsOf(ctx, p).blastDelta : 0;
+  return blastRadiusFor({ variant: variantValue, tier: tierValue, fireUps, blastDelta });
+}
+
+/**
+ * Tier a blast uses against cover and bridges. Gildy's demolition charge promotes a standard Tier 2 blast.
+ * Player damage and knockback still use blast.tier.
+ * @param {object} ctx
+ * @param {object} blast
+ * @returns {number}
+ */
+export function coverTier(ctx, blast) {
+  if (!blast) return 1;
+  const ownerId = blast.ownerId;
+  const owner = typeof ownerId === 'number' ? ctx.state.players[ownerId] : null;
+  if (blast.variant === 'standard' && blast.tier === PERKS.demolitionCharge.fromTier
+    && owner && perkFor(owner.charId, ctx.rules.classicStats) === 'demolitionCharge') {
+    return PERKS.demolitionCharge.asTier;
+  }
+  return blast.tier;
 }
 
 /**
@@ -201,7 +288,8 @@ export function bridgeWarnTicks(ctx, tier) {
  * @returns {number}
  */
 export function knockbackScale(ctx, player) {
-  return 1;
+  const p = playerOf(ctx, player);
+  return p ? assistOf(p).knockback : 1;
 }
 
 /**

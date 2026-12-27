@@ -19,7 +19,7 @@ function makeCtx(slotKinds, rulesOver = {}) {
   slots.forEach((slot, id) => { slot.team = id; });
   const config = makeConfig({
     slots,
-    rules: createMatchRules({ chaos: 0, startHearts: 3, ...rulesOver }),
+    rules: createMatchRules({ chaos: 0, startHearts: 3, classicStats: true, ...rulesOver }),
   });
   const state = createInitialState(config);
   const ctx = createContext(config, state);
