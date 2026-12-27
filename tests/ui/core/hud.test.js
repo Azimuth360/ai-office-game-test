@@ -238,7 +238,7 @@ test('HUD shows round/phase, mutators, chain tiers, ring warning, curses, KOs an
 
   ui.update(state, view);
 
-  assert.equal(hudRoot.querySelector('.ui-hud__round').textContent, 'Round 2 of 5');
+  assert.equal(hudRoot.querySelector('.ui-hud__round').textContent, 'Round 2, first to 5');
   const phaseText = hudRoot.querySelector('.ui-hud__phase').textContent;
   assert.ok(phaseText.includes('Sudden Death'));
   assert.ok(phaseText.includes('3s'));
@@ -335,5 +335,39 @@ test('HUD shows round/phase, mutators, chain tiers, ring warning, curses, KOs an
   const created = doc.createdCount;
   ui.handleEvents([makeEvent('mutator_warned', 12, { mutatorId: 'moonBoots', ticks: 120 })]);
   assert.equal(doc.createdCount, created);
+  ui.dispose();
+});
+
+test('HUD uses first-to round wording, omits zero phase seconds and tags the ring with ui-ring', () => {
+  const { root } = createFakeDom();
+  const ui = createUI({ root });
+  ui.showScreen('hud');
+  const state = makeState();
+  const view = makeView({
+    round: 2,
+    roundsToWin: 3,
+    phase: 'playing',
+    phaseTicksLeft: 120,
+  });
+  ui.update(state, view);
+  const hudRoot = screenRoot(root, 'ui-hud');
+  assert.equal(hudRoot.querySelector('.ui-hud__round').textContent, 'Round 2, first to 3');
+  const phase = hudRoot.querySelector('.ui-hud__phase');
+  assert.equal(phase.textContent, 'Playing 2s');
+
+  const ring = hudRoot.querySelector('.ui-hud__ring');
+  assert.ok(ring.classList.contains('ui-ring'));
+  state.ring = { phase: 'warn', step: 1, radius: 9, nextRadius: 8, ticksLeft: 90 };
+  ui.update(state, view);
+  assert.equal(ring.hidden, false);
+  assert.ok(ring.classList.contains('ui-ring'));
+
+  view.phaseTicksLeft = 0;
+  ui.update(state, view);
+  assert.equal(phase.textContent, 'Playing');
+  view.phase = 'countdown';
+  view.phaseTicksLeft = 30;
+  ui.update(state, view);
+  assert.equal(phase.textContent, 'Countdown 1s');
   ui.dispose();
 });

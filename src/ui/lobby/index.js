@@ -47,6 +47,7 @@ function seatIndexFor(lobby, deviceId) {
  */
 function pointerDeviceId(lobby, model) {
   const devices = Array.isArray(model && model.devices) ? model.devices : [];
+  if (devices.includes('touch') && seatIndexFor(lobby, 'touch') === null) return 'touch';
   for (const deviceId of devices) {
     if (typeof deviceId === 'string' && deviceId.length > 0 && seatIndexFor(lobby, deviceId) === null) {
       return deviceId;
@@ -90,10 +91,21 @@ function currentDifficulty(lobby) {
  * @returns {string} player-facing reason
  */
 export function startDisabledReason(lobby) {
-  const humans = (Array.isArray(lobby && lobby.seats) ? lobby.seats : [])
-    .filter((seat) => seat && seat.kind === 'human');
+  const seats = Array.isArray(lobby && lobby.seats) ? lobby.seats : [];
+  const humans = seats.filter((seat) => seat && seat.kind === 'human');
   if (humans.length === 0) return 'Nobody has joined yet';
   if (humans.some((seat) => !seat.ready)) return 'Not everyone is ready';
+  if (lobby && lobby.mode !== 'campaign') {
+    const freeSeat = seats.some((seat) => !seat || seat.kind === 'off');
+    const hasBot = seats.some((seat) => seat && seat.kind === 'bot');
+    const canAddBot = Boolean(lobby.botFill && freeSeat);
+    if (lobby.teamMode === 'coop') {
+      if (!hasBot && !canAddBot) return 'Co-op battle needs a free seat for a bot';
+    } else if (lobby.teamMode === 'teams') {
+      const teams = new Set(humans.map((seat) => seat.team));
+      if (teams.size === 1 && !hasBot && !canAddBot) return 'Both teams need a player';
+    }
+  }
   return 'Waiting for the lobby';
 }
 
@@ -156,7 +168,15 @@ export function createLobbyScreen(ctx) {
     const lobby = lobbyOf(model);
     const seat = Array.isArray(lobby.seats) ? lobby.seats[index] : null;
     if (!seat) return;
-    const actingDevice = deviceId ?? pointerDeviceId(lobby, model);
+    if (deviceId === null || deviceId === undefined) {
+      if (seat.kind === 'human') {
+        emitLobby('setReady', index, !seat.ready);
+      } else if (seat.kind === 'off') {
+        emitLobby('join', null, pointerDeviceId(lobby, model));
+      }
+      return;
+    }
+    const actingDevice = deviceId;
     const ownSeat = seatIndexFor(lobby, actingDevice);
     if (ownSeat === null) {
       if (seat.kind === 'off' || seat.deviceId === null || seat.deviceId === undefined) {

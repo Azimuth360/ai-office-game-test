@@ -36,9 +36,9 @@ export function createMenu(ctx, options = {}) {
   let focusIndex = 0;
 
   function makeEntry(item, index) {
-    const node = ctx.el('button', 'ui-item');
-    setAttribute(node, 'type', 'button');
+    const node = ctx.el('div', 'ui-item');
     setAttribute(node, 'role', 'menuitem');
+    setAttribute(node, 'tabindex', '-1');
     const markerNode = ctx.el('span', 'ui-item__marker', '');
     setAttribute(markerNode, 'aria-hidden', 'true');
     const labelNode = ctx.el('span', 'ui-item__label');
@@ -74,7 +74,6 @@ export function createMenu(ctx, options = {}) {
     setClass(entry.node, 'ui-item--focused', focused);
     setClass(entry.node, 'ui-item--disabled', disabled);
     setClass(entry.node, 'ui-item--value', isValue);
-    if (entry.node.disabled !== disabled) entry.node.disabled = disabled;
     setAttribute(entry.node, 'aria-disabled', disabled ? 'true' : 'false');
     setText(entry.markerNode, focused ? marker : '');
     setText(entry.labelNode, item.label ?? '');
@@ -83,8 +82,8 @@ export function createMenu(ctx, options = {}) {
     setHidden(entry.valueNode, valueText === '');
     setHidden(entry.minusNode, !isValue);
     setHidden(entry.plusNode, !isValue);
-    if (entry.minusNode.disabled !== disabled) entry.minusNode.disabled = disabled;
-    if (entry.plusNode.disabled !== disabled) entry.plusNode.disabled = disabled;
+    setAttribute(entry.minusNode, 'aria-disabled', disabled ? 'true' : 'false');
+    setAttribute(entry.plusNode, 'aria-disabled', disabled ? 'true' : 'false');
     const hint = disabled ? (item.hint ?? 'Unavailable') : (item.hint ?? '');
     setText(entry.hintNode, hint);
     setHidden(entry.hintNode, hint === '');
@@ -97,6 +96,15 @@ export function createMenu(ctx, options = {}) {
   function clampFocus() {
     if (entries.length === 0) focusIndex = 0;
     else focusIndex = Math.min(Math.max(0, focusIndex), entries.length - 1);
+  }
+
+  /** Scrolls the focused row into view when the node supports it. */
+  function scrollFocusedIntoView() {
+    const entry = entries[focusIndex];
+    if (!entry) return;
+    if (typeof entry.node.scrollIntoView === 'function') {
+      entry.node.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   /**
@@ -128,6 +136,7 @@ export function createMenu(ctx, options = {}) {
     if (next === focusIndex) return;
     focusIndex = next;
     updateAll();
+    scrollFocusedIntoView();
   }
 
   function resetFocus() {
@@ -137,8 +146,10 @@ export function createMenu(ctx, options = {}) {
 
   function moveFocus(delta) {
     if (entries.length === 0) return;
+    const previous = focusIndex;
     focusIndex = (focusIndex + delta + entries.length) % entries.length;
     updateAll();
+    if (focusIndex !== previous) scrollFocusedIntoView();
   }
 
   function adjust(index, step, deviceId) {

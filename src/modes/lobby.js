@@ -382,15 +382,9 @@ export function toMatchConfig(state, seed) {
 
   if (mode === 'battle') {
     const active = slots.filter((slot) => slot.kind !== 'off');
-    let sides = teamMode === 'ffa'
+    const sides = teamMode === 'ffa'
       ? active.length
       : new Set(active.map((slot) => slot.team)).size;
-    // A full four-human co-op party leaves no empty seat for an opposing bot. With
-    // botFill on, that party is still a valid battle setup; every smaller party gets
-    // opposing bots on team 1.
-    if (teamMode === 'coop' && sides === 1 && active.length === MAX_PLAYERS && state.botFill) {
-      sides = 2;
-    }
     if (sides < 2) {
       throw new TypeError('toMatchConfig: battle needs at least two sides');
     }

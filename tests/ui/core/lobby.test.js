@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createUI } from '../../../src/ui/index.js';
+import { startDisabledReason } from '../../../src/ui/lobby/index.js';
 import { CHARACTER_NAMES, deepFreeze } from '../../../src/contracts/constants.js';
 import { validate } from '../../../src/contracts/types.js';
 import { createFakeDom } from '../helpers/fake-dom.js';
@@ -256,5 +257,78 @@ test('clicking an empty seat row joins with the pointer device, and clicks drive
   for (const cmd of commands) {
     if (cmd.lobby) assert.equal(validate('LobbyAction', cmd.lobby).length, 0);
   }
+  ui.dispose();
+});
+
+test('tapping a seat toggles human ready and prefers touch for joining an empty seat', () => {
+  const { root } = createFakeDom();
+  const commands = [];
+  const ui = createUI({ root, onCommand: (command) => commands.push(command) });
+  let lobby = makeLobby({
+    0: { kind: 'human', deviceId: 'kbd', ready: false },
+  });
+  openLobby(ui, { lobby, startConfig: null, devices: ['kbd', 'pad-free', 'touch'] });
+  const lobbyRoot = screenRoot(root, 'ui-lobby');
+
+  itemByLabelStartingWith(lobbyRoot, 'Seat 1:').click();
+  assert.deepEqual(commands.at(-1).lobby, { type: 'setReady', seat: 0, value: true });
+
+  lobby = makeLobby({
+    0: { kind: 'human', deviceId: 'kbd', ready: true },
+  });
+  ui.setModel({ lobby });
+  itemByLabelStartingWith(lobbyRoot, 'Seat 1:').click();
+  assert.deepEqual(commands.at(-1).lobby, { type: 'setReady', seat: 0, value: false });
+
+  itemByLabelStartingWith(lobbyRoot, 'Seat 2:').click();
+  assert.deepEqual(commands.at(-1).lobby, { type: 'join', seat: null, value: 'touch' });
+
+  lobby = makeLobby({
+    0: { kind: 'human', deviceId: 'kbd', ready: false },
+    1: { kind: 'human', deviceId: 'touch', ready: true },
+  });
+  ui.setModel({ lobby });
+  itemByLabelStartingWith(lobbyRoot, 'Seat 2:').click();
+  assert.deepEqual(commands.at(-1).lobby, { type: 'setReady', seat: 1, value: false });
+
+  itemByLabelStartingWith(lobbyRoot, 'Seat 3:').click();
+  assert.deepEqual(commands.at(-1).lobby, { type: 'join', seat: null, value: 'pad-free' });
+  assert.deepEqual(validateCommands(commands), []);
+  ui.dispose();
+});
+
+test('startDisabledReason explains full co-op battle and one-sided teams but not campaign co-op', () => {
+  const fullSeats = {};
+  for (let i = 0; i < 4; i += 1) {
+    fullSeats[i] = { kind: 'human', deviceId: `dev-${i}`, ready: true };
+  }
+  const coop = makeLobby(fullSeats, { mode: 'battle', teamMode: 'coop' });
+  assert.equal(startDisabledReason(coop), 'Co-op battle needs a free seat for a bot');
+
+  const teamsSeats = {};
+  for (let i = 0; i < 4; i += 1) {
+    teamsSeats[i] = { kind: 'human', deviceId: `dev-${i}`, ready: true, team: 0 };
+  }
+  const teams = makeLobby(teamsSeats, { mode: 'battle', teamMode: 'teams' });
+  assert.equal(startDisabledReason(teams), 'Both teams need a player');
+
+  const teamsNoBots = makeLobby({
+    0: { kind: 'human', deviceId: 'dev-0', ready: true, team: 0 },
+    1: { kind: 'human', deviceId: 'dev-1', ready: true, team: 0 },
+  }, { mode: 'battle', teamMode: 'teams', botFill: false });
+  assert.equal(startDisabledReason(teamsNoBots), 'Both teams need a player');
+
+  const campaign = makeLobby(fullSeats, { mode: 'campaign', teamMode: 'coop', botFill: false });
+  assert.notEqual(startDisabledReason(campaign), 'Co-op battle needs a free seat for a bot');
+  assert.notEqual(startDisabledReason(campaign), 'Both teams need a player');
+
+  const { root } = createFakeDom();
+  const ui = createUI({ root });
+  openLobby(ui, { lobby: coop, startConfig: null, devices: [] });
+  let startItem = itemByLabel(screenRoot(root, 'ui-lobby'), 'Start');
+  assert.match(visibleText(startItem), /Co-op battle needs a free seat for a bot/);
+  ui.setModel({ lobby: teams, startConfig: null });
+  startItem = itemByLabel(screenRoot(root, 'ui-lobby'), 'Start');
+  assert.match(visibleText(startItem), /Both teams need a player/);
   ui.dispose();
 });

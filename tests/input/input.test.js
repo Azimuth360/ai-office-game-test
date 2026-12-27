@@ -338,6 +338,82 @@ test('hot-plug at the same index restores the seat; an ambiguous return waits fo
   assert.equal(frames[1], null);
 });
 
+test('an ambiguous pad press with no free candidate seat stays unassigned and keeps existing seats', () => {
+  const target = makeTarget();
+  const pad0 = makePad(0, 'Twin Pad');
+  const pad1 = makePad(1, 'Twin Pad');
+  let pads = [pad0, pad1];
+  const source = createInput({ target, getGamepads: () => pads, storage: makeStorage() });
+  source.assign(0, 'pad:0');
+  source.assign(1, 'pad:1');
+  pads = [];
+  assert.deepEqual(source.sample(), [null, null, null, null]);
+
+  const pad2 = makePad(2, 'Twin Pad');
+  pads = [null, null, pad2];
+  let frames = assertValidFrames(source);
+  assert.equal(frames[0], null);
+  assert.equal(frames[1], null);
+  assert.ok(source.listDevices().includes('pad:2'));
+
+  pads = [pad0, pad1, pad2];
+  frames = assertValidFrames(source);
+  assert.deepEqual(frames[0], createInputFrame());
+  assert.deepEqual(frames[1], createInputFrame());
+
+  pad0.press(2);
+  pad1.press(3);
+  pad2.press(0);
+  frames = assertValidFrames(source);
+  assert.equal(frames[0].pressed, GRAB);
+  assert.equal(frames[1].pressed, TAUNT);
+  assert.equal(frames[2], null);
+  source.dispose();
+});
+
+test('keydowns in editable fields are ignored except Escape, while keyup still releases held keys', () => {
+  const target = makeTarget();
+  const source = createInput({ target, getGamepads: () => [], storage: makeStorage() });
+  source.assign(0, 'kb:left');
+  const input = { tagName: 'INPUT', isContentEditable: false };
+
+  // E in a room code must not mean back, and Space must not press a bomb.
+  key(target, 'keydown', 'KeyE', { target: input });
+  key(target, 'keydown', 'Space', { target: input });
+  assert.deepEqual(source.pollDevices(), []);
+  assert.deepEqual(source.pollMenu(), []);
+  let frame = source.sample()[0];
+  assert.equal(frame.pressed, 0);
+  assert.equal(frame.held, 0);
+
+  const editable = { tagName: 'DIV', isContentEditable: true };
+  key(target, 'keydown', 'KeyD', { target: editable });
+  key(target, 'keydown', 'Space', { target: editable });
+  assert.equal(source.sample()[0].moveX, 0);
+  assert.equal(source.sample()[0].pressed, 0);
+
+  // Escape from an editable target still sends pause.
+  key(target, 'keydown', 'Escape', { target: input });
+  assert.deepEqual(source.pollDevices(), [{ deviceId: 'kb:left', intent: 'pause' }]);
+  key(target, 'keyup', 'Escape', { target: input });
+
+  // A key held before the field got focus is still released by a keyup in the field.
+  key(target, 'keydown', 'KeyD');
+  assert.equal(source.sample()[0].moveX, 1);
+  const field = { tagName: 'TEXTAREA' };
+  key(target, 'keydown', 'KeyW', { target: field });
+  key(target, 'keyup', 'KeyD', { target: field });
+  frame = source.sample()[0];
+  assert.equal(frame.moveX, 0);
+  assert.equal(frame.moveZ, 0);
+
+  key(target, 'keydown', 'Space');
+  source.sample();
+  key(target, 'keyup', 'Space', { target: field });
+  assert.equal(source.sample()[0].held, 0);
+  source.dispose();
+});
+
 test('pollMenu and pollDevices keep independent bounded queues and carry device ids', () => {
   const target = makeTarget();
   const pads = [makePad(0)];

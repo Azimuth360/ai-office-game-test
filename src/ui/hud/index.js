@@ -130,8 +130,8 @@ export function createHudScreen(ctx) {
 
   const top = ctx.el('div', 'ui-hud__top');
   const timerNode = ctx.el('span', 'ui-pill ui-hud__timer', '0:00');
-  const roundNode = ctx.el('span', 'ui-pill ui-hud__round', 'Round 1 of 1');
-  const phaseNode = ctx.el('span', 'ui-pill ui-hud__phase', 'Intro 0s');
+  const roundNode = ctx.el('span', 'ui-pill ui-hud__round', 'Round 1, first to 1');
+  const phaseNode = ctx.el('span', 'ui-pill ui-hud__phase', 'Intro');
   top.append(timerNode, roundNode, phaseNode);
 
   const pauseButton = ctx.el('button', 'ui-item ui-hud__pause', 'Pause');
@@ -207,7 +207,7 @@ export function createHudScreen(ctx) {
 
   const chainNode = ctx.el('div', 'ui-pill ui-hud__chain ui-chain');
   chainNode.hidden = true;
-  const ringNode = ctx.el('div', 'ui-pill ui-hud__ring');
+  const ringNode = ctx.el('div', 'ui-pill ui-hud__ring ui-ring');
   ringNode.hidden = true;
 
   const objective = createObjectivePanel(ctx);
@@ -274,10 +274,11 @@ export function createHudScreen(ctx) {
 
     const round = Number.isFinite(viewObj.round) ? viewObj.round : 1;
     const roundsToWin = Number.isFinite(viewObj.roundsToWin) ? viewObj.roundsToWin : 1;
-    setText(roundNode, `Round ${round} of ${roundsToWin}`);
+    setText(roundNode, `Round ${round}, first to ${roundsToWin}`);
     const phase = typeof viewObj.phase === 'string' ? viewObj.phase : 'intro';
     const phaseTicks = Number.isFinite(viewObj.phaseTicksLeft) ? viewObj.phaseTicksLeft : 0;
-    setText(phaseNode, `${PHASE_LABELS[phase] ?? phase} ${formatSeconds(phaseTicks)}s`);
+    const phaseLabel = PHASE_LABELS[phase] ?? phase;
+    setText(phaseNode, phaseTicks > 0 ? `${phaseLabel} ${formatSeconds(phaseTicks)}s` : phaseLabel);
 
     const activeMutators = Array.isArray(state.mutators) ? state.mutators : [];
     let activeMutatorCount = 0;

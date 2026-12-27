@@ -252,8 +252,11 @@ export function createInput({ target, getGamepads, storage } = {}) {
   function onPadButtonDown(device) {
     if (!device.unresolvedSeats || device.unresolvedSeats.length === 0) return;
     const candidates = device.unresolvedSeats;
-    let pick = candidates.find((seat) => deviceForSeat(seat) === null);
-    if (pick === undefined) pick = candidates[0];
+    const pick = candidates.find((seat) => deviceForSeat(seat) === null);
+    if (pick === undefined) {
+      device.unresolvedSeats = [];
+      return;
+    }
     moveClaimToDevice(device, pick);
   }
 

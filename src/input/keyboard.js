@@ -137,6 +137,7 @@ export function createKeyboardDevice({
     if (disposed) return;
     const code = codeOf(event);
     if (!code) return;
+    if (isEditable(event) && code !== 'Escape') return;
     const isGame = allCodes(activeLayout).has(code);
     if (isGame) preventGameKey(event, code);
     if (!isGame) return;

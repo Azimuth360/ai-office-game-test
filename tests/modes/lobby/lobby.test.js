@@ -380,13 +380,18 @@ test('bot teams follow FFA, teams balance, battle co-op and campaign rules', () 
   assert.deepEqual(campaignBotConfig.slots.slice(0, 4).map((slot) => slot.charId), ['tuggs', 'pipla', 'mox', 'dob']);
 });
 
-test('toMatchConfig is valid for 1-4 humans in all three team modes and campaign co-op', () => {
+test('toMatchConfig is valid for battle parties with two sides and campaign co-op', () => {
   for (const teamMode of ['ffa', 'teams', 'coop']) {
     for (let humans = 1; humans <= 4; humans++) {
       let lobby = createLobbyState();
       for (let i = 0; i < humans; i++) lobby = join(lobby, `dev-${i}`);
       lobby = act(lobby, { type: 'setTeamMode', value: teamMode });
       const frozen = deepFreeze(lobby);
+      if (teamMode === 'coop' && humans === 4) {
+        assert.throws(() => toMatchConfig(frozen, 1000 + humans), TypeError,
+          'four-human battle co-op has no opponents');
+        continue;
+      }
       const config = toMatchConfig(frozen, 1000 + humans);
       assert.deepEqual(validate('MatchConfig', config), [],
         `valid config for ${humans} humans in ${teamMode}`);
@@ -478,4 +483,35 @@ test('canStart requires a human, all ready and a buildable config', () => {
   const unready = act(campaign, { type: 'setReady', seat: 0, value: false });
   assert.equal(canStart(unready), false);
   assert.equal(canStart(null), false);
+});
+
+test('four-human battle co-op has no opponents and cannot start, while campaign co-op still can', () => {
+  let battle = createLobbyState();
+  battle = act(battle, { type: 'setTeamMode', value: 'coop' });
+  for (let i = 0; i < 4; i += 1) {
+    battle = join(battle, `dev-${i}`);
+    battle = act(battle, { type: 'setReady', seat: i, value: true });
+  }
+  assert.equal(battle.mode, 'battle');
+  assert.equal(battle.teamMode, 'coop');
+  assert.equal(canStart(battle), false);
+  assert.throws(() => toMatchConfig(battle, 7), TypeError);
+  const noBots = act(battle, { type: 'setBotFill', value: false });
+  assert.equal(canStart(noBots), false);
+  assert.throws(() => toMatchConfig(noBots, 7), TypeError);
+
+  let campaign = createLobbyState();
+  campaign = act(campaign, { type: 'setMode', value: 'campaign' });
+  campaign = act(campaign, { type: 'setCampaign', value: 'fuse-gauntlet' });
+  for (let i = 0; i < 4; i += 1) {
+    campaign = join(campaign, `dev-${i}`);
+    campaign = act(campaign, { type: 'setReady', seat: i, value: true });
+  }
+  assert.equal(campaign.mode, 'campaign');
+  assert.equal(campaign.teamMode, 'coop');
+  assert.equal(canStart(campaign), true);
+  const config = toMatchConfig(campaign, 7);
+  assert.deepEqual(validate('MatchConfig', config), []);
+  assert.equal(config.mode, 'campaign');
+  for (let i = 0; i < 4; i += 1) assert.equal(config.slots[i].kind, 'human');
 });
