@@ -9,6 +9,7 @@ import { blastPlan, playBlast, sizeOf } from './blast.js';
 import { createMusic } from './music/index.js';
 
 const MS = 0.001;
+const FUSE_IDLE_S = 0.25;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const clamp01 = (v) => clamp(v, 0, 1);
 const semitones = (n) => Math.pow(2, n / 12);
@@ -53,8 +54,6 @@ export const SPACE = deepFreeze({ near: 6, far: 38, farGain: 0.18, panAmount: 0.
 
 /** Events that intentionally make no sound. solid_changed duplicates the specific cover and bridge events. */
 export const SILENT_EVENTS = deepFreeze(['input_consumed', 'solid_changed']);
-export const SILENT_EVENT_TYPES = SILENT_EVENTS;
-export const SILENT_EVENT_LIST = SILENT_EVENTS;
 const SILENT_SET = new Set(SILENT_EVENTS);
 
 /** Names of event types that have a sound recipe. */
@@ -68,9 +67,6 @@ function dormantEvent() {}
 export let EVENT_MAP = Object.freeze(Object.fromEntries(
   EVENT_TYPES.map((type) => [type, SILENT_SET.has(type) ? null : dormantEvent]),
 ));
-export let EVENT_SOUNDS = EVENT_MAP;
-export let EVENT_RECIPES = EVENT_MAP;
-export let EVENT_HANDLERS = EVENT_MAP;
 
 /**
  * Distance attenuation: 1 up to 6 m, then straight down to 0.18 at 38 m.
@@ -202,6 +198,10 @@ export const FUSE = deepFreeze({
   crackleTicks: 48,
   q: 1.4,
   crackleQ: 5,
+});
+
+const FUSE_CRACKLE = Object.freeze({
+  rateFrom: 9, rateTo: 26, depthFrom: 0.2, depthTo: 0.45, level: 0.5,
 });
 
 export const COVER = deepFreeze({
@@ -449,16 +449,60 @@ function fuseQ(ticks) {
   return FUSE.q + FUSE.crackleQ * clamp01(1 - ticks / FUSE.crackleTicks);
 }
 
+function fuseCrackleProgress(ticks) {
+  const remaining = finite(ticks) ? ticks : FUSE.crackleTicks;
+  return clamp01(1 - remaining / FUSE.crackleTicks);
+}
+
+function fuseCrackleRate(ticks) {
+  const t = fuseCrackleProgress(ticks);
+  return FUSE_CRACKLE.rateFrom + (FUSE_CRACKLE.rateTo - FUSE_CRACKLE.rateFrom) * t;
+}
+
+function fuseCrackleDepth(ticks) {
+  if (!finite(ticks) || ticks > FUSE.crackleTicks) return 0;
+  const t = fuseCrackleProgress(ticks);
+  return FUSE_CRACKLE.depthFrom + (FUSE_CRACKLE.depthTo - FUSE_CRACKLE.depthFrom) * t;
+}
+
+function connectModulation(source, param, fallback) {
+  try {
+    source.connect(param);
+  } catch {
+    // Minimal test contexts model nodes but not AudioParam inputs; keep the modulation graph connected.
+    try {
+      source.connect(fallback);
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function buildFuse(voice, fuse) {
   const filter = track(voice, voice.ctx.createBiquadFilter());
   filter.type = 'bandpass';
   filter.frequency.value = fuseHz(fuse.size, fuse.ticks);
   filter.Q.value = fuseQ(fuse.ticks);
+  const crackleGain = track(voice, voice.ctx.createGain());
+  crackleGain.gain.value = FUSE_CRACKLE.level;
   noiseSource(voice).connect(filter);
-  filter.connect(voice.input);
+  filter.connect(crackleGain);
+  crackleGain.connect(voice.input);
+
+  const lfo = voice.ctx.createOscillator();
+  lfo.type = 'square';
+  lfo.frequency.value = fuseCrackleRate(fuse.ticks);
+  run(voice, lfo);
+  const lfoGain = track(voice, voice.ctx.createGain());
+  lfoGain.gain.value = fuseCrackleDepth(fuse.ticks);
+  lfo.connect(lfoGain);
+  connectModulation(lfoGain, crackleGain.gain, crackleGain);
+
   return (item, when) => {
     glide(filter.frequency, fuseHz(item.size, item.ticks), when);
     glide(filter.Q, fuseQ(item.ticks), when);
+    glide(lfo.frequency, fuseCrackleRate(item.ticks), when);
+    glide(lfoGain.gain, fuseCrackleDepth(item.ticks), when);
   };
 }
 
@@ -488,10 +532,13 @@ export function createAudio(options = {}) {
   let lastSyncState = null;
   let lastSyncTick;
   let lastFuseKey = null;
+  let lastHandleEventsAt = null;
+  let fusesStale = false;
   let realCtx = null;
   let graph = null;
   let music = null;
-  let unlockPromise = null;
+  let factoryPromise = null;
+  const closedContexts = new WeakSet();
   const silentStart = Date.now() / 1000;
   const silentNow = () => (lastState && finite(lastState.tick)
     ? lastState.tick / TICK_RATE
@@ -1543,32 +1590,6 @@ export function createAudio(options = {}) {
             }
           },
         });
-      } else if (phase === 'roundEnd') {
-        playUi({
-          priority: PRIORITY.high,
-          seconds: 0.5,
-          build(voice) {
-            [660, 520, 390].forEach((hz, i) => {
-              tone(voice, {
-                type: 'triangle', from: hz, to: hz, delay: i * 0.1,
-                seconds: 0.24, gain: 0.22, attack: 0.004,
-              });
-            });
-          },
-        });
-      } else if (phase === 'matchEnd') {
-        playUi({
-          priority: PRIORITY.critical,
-          seconds: 0.8,
-          build(voice) {
-            [523.25, 659.25, 783.99, 1046.5].forEach((hz, i) => {
-              tone(voice, {
-                type: 'triangle', from: hz, to: hz, delay: i * 0.1,
-                seconds: 0.4, gain: 0.22, attack: 0.005,
-              });
-            });
-          },
-        });
       }
     },
 
@@ -1650,9 +1671,6 @@ export function createAudio(options = {}) {
     EVENT_TYPES.map((type) => [type, sounds[type] ?? null]),
   ));
   EVENT_MAP = eventMap;
-  EVENT_SOUNDS = eventMap;
-  EVENT_RECIPES = eventMap;
-  EVENT_HANDLERS = eventMap;
 
   // ---- Cues: menu, lobby and network sounds that are not sim events. ----
 
@@ -1774,77 +1792,133 @@ export function createAudio(options = {}) {
     }
   }
 
+  function closeContext(ctx) {
+    if (!ctx || (typeof ctx !== 'object' && typeof ctx !== 'function')) return;
+    if (closedContexts.has(ctx)) return;
+    closedContexts.add(ctx);
+    if (typeof ctx.close !== 'function') return;
+    try {
+      const closed = ctx.close();
+      if (closed && typeof closed.catch === 'function') closed.catch(() => {});
+    } catch {
+      // Closing is best effort; a disposed context must not throw.
+    }
+  }
+
+  function resumeIfNeeded(ctx) {
+    if (!ctx || ctx.state === 'running' || typeof ctx.resume !== 'function') return null;
+    try {
+      return ctx.resume();
+    } catch {
+      // A refused resume is left to the pool, which starts nothing while suspended.
+      return null;
+    }
+  }
+
   async function unlock() {
     if (disposed) return;
-    if (realCtx) return;
-    if (unlockPromise) {
-      await unlockPromise;
-      return;
+    let ctx = realCtx;
+    let resumed = null;
+    if (ctx) {
+      resumed = resumeIfNeeded(ctx);
+    } else {
+      let raw = null;
+      if (factoryPromise) {
+        try {
+          raw = await factoryPromise;
+        } catch {
+          raw = null;
+        }
+        if (disposed) {
+          closeContext(raw);
+          return;
+        }
+      } else {
+        try {
+          raw = typeof contextFactory === 'function' ? contextFactory() : contextFactory;
+          if (raw && typeof raw.then === 'function') {
+            const pending = Promise.resolve(raw);
+            factoryPromise = pending;
+            try {
+              raw = await pending;
+            } finally {
+              if (factoryPromise === pending) factoryPromise = null;
+            }
+          }
+        } catch {
+          raw = null;
+        }
+        if (disposed) {
+          closeContext(raw);
+          return;
+        }
+      }
+      if (!raw || typeof raw.createGain !== 'function') return;
+      ctx = raw;
+      if (realCtx) {
+        ctx = realCtx;
+        resumed = resumeIfNeeded(ctx);
+      } else {
+        // Ask for the gesture before yielding, then build and swap without waiting for it.
+        resumed = resumeIfNeeded(ctx);
+        if (disposed) {
+          closeContext(ctx);
+          return;
+        }
+        try {
+          const nextGraph = buildGraph(ctx);
+          const nextVoices = createVoices({ ctx, output: nextGraph.sfx });
+          let nextMusic = null;
+          try {
+            nextMusic = createMusic({ ctx, output: nextGraph.music });
+          } catch {
+            nextMusic = null;
+          }
+          const oldVoices = voices;
+          realCtx = ctx;
+          graph = nextGraph;
+          music = nextMusic;
+          voices = nextVoices;
+          try {
+            oldVoices.dispose();
+          } catch {
+            // ignore
+          }
+          try {
+            music?.setState?.(musicState);
+          } catch {
+            // ignore
+          }
+          try {
+            if (lastState && !fusesStale) syncFuses(lastState);
+          } catch {
+            // ignore
+          }
+        } catch {
+          // Building the graph failed: keep the silent pool.
+          realCtx = null;
+          graph = null;
+          music = null;
+        }
+      }
     }
-    unlockPromise = (async () => {
-      let ctx = null;
+    if (resumed && typeof resumed.then === 'function') {
       try {
-        ctx = typeof contextFactory === 'function' ? contextFactory() : contextFactory;
-        if (ctx && typeof ctx.then === 'function') ctx = await ctx;
+        await resumed;
       } catch {
-        ctx = null;
+        // A rejected resume is swallowed; the pool remains silent until it runs.
       }
-      if (!ctx || typeof ctx.createGain !== 'function') return;
-      try {
-        if (typeof ctx.resume === 'function') {
-          const resumed = ctx.resume();
-          if (resumed && typeof resumed.then === 'function') await resumed;
-        }
-      } catch {
-        // The pool itself refuses to start while the context is not running.
+      if (disposed) {
+        closeContext(ctx);
+        return;
       }
-      try {
-        const nextGraph = buildGraph(ctx);
-        const nextVoices = createVoices({ ctx, output: nextGraph.sfx });
-        let nextMusic = null;
-        try {
-          nextMusic = createMusic({ ctx, output: nextGraph.music });
-        } catch {
-          nextMusic = null;
-        }
-        const oldVoices = voices;
-        realCtx = ctx;
-        graph = nextGraph;
-        music = nextMusic;
-        voices = nextVoices;
-        try {
-          oldVoices.dispose();
-        } catch {
-          // ignore
-        }
-        try {
-          music?.setState?.(musicState);
-        } catch {
-          // ignore
-        }
-        try {
-          if (lastState) syncFuses(lastState);
-        } catch {
-          // ignore
-        }
-      } catch {
-        // Building the graph failed: keep the silent pool.
-        realCtx = null;
-        graph = null;
-        music = null;
-      }
-    })();
-    try {
-      await unlockPromise;
-    } catch {
-      // never throw from unlock
-    } finally {
-      unlockPromise = null;
     }
   }
 
   function handleEvents(events, state) {
     if (disposed) return;
+    lastHandleEventsAt = currentTime();
+    fusesStale = false;
     try {
       if (state && typeof state === 'object') {
         lastState = state;
@@ -1895,10 +1969,18 @@ export function createAudio(options = {}) {
     if (disposed) return;
     try {
       voices.update();
+      if (!fusesStale && lastHandleEventsAt !== null
+        && currentTime() - lastHandleEventsAt >= FUSE_IDLE_S) {
+        fusesStale = true;
+        voices.setFuses([], buildFuse);
+        lastSyncState = lastState;
+        lastSyncTick = lastState?.tick;
+        lastFuseKey = fuseKeyOf(lastState);
+      }
     } catch {
       // ignore
     }
-    if (lastState && (lastState !== lastSyncState || lastState.tick !== lastSyncTick
+    if (!fusesStale && lastState && (lastState !== lastSyncState || lastState.tick !== lastSyncTick
       || fuseKeyOf(lastState) !== lastFuseKey)) {
       try {
         syncFuses(lastState);
@@ -2021,14 +2103,7 @@ export function createAudio(options = {}) {
     lastState = null;
     const ctx = realCtx;
     realCtx = null;
-    if (ctx && typeof ctx.close === 'function') {
-      try {
-        const closed = ctx.close();
-        if (closed && typeof closed.catch === 'function') closed.catch(() => {});
-      } catch {
-        // ignore
-      }
-    }
+    closeContext(ctx);
   }
 
   return {
@@ -2112,7 +2187,5 @@ export const RECIPES = deepFreeze({
   PLACE, PUMP, GRAB, THROW, KICK, BOUNCE, HEAD_BONK, FUSE, COVER, BRIDGE, RING, PROP,
   PICKUP_HZ, PERK_HZ, SURFACE_HZ,
 });
-
-export { SILENT_EVENTS as SILENT };
 
 export { EVENT_TYPES, MATCH_EVENT_TYPES };
