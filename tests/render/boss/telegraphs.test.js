@@ -77,6 +77,32 @@ test('telegraph radii match BossDef at the first and last telegraph tick and dur
   harness.context.dispose();
 });
 
+test('every telegraph shows a closed outline at the full radius from its first tick', () => {
+  const harness = createBossHarness({ reducedMotion: false });
+  for (const bossId of BOSS_IDS) {
+    for (const attack of ATTACKS) {
+      const boss = bossState({
+        bossId, phase: 'telegraph', attack, phaseTicks: 0,
+        targetPos: attack === 'waxSpit' ? { x: 2, y: 0, z: -1 } : null,
+      });
+      harness.draw(boss);
+      const center = decalCenter(attack, boss);
+      const angles = visibleWorldVertices(harness.view.root)
+        .filter((vertex) => vertex.mesh.userData?.type === 'bossTelegraph')
+        .map((vertex) => ({ x: vertex.x - center.x, z: vertex.z - center.z }))
+        .filter(({ x, z }) => Math.abs(Math.hypot(x, z) - TELEGRAPH_RADII[attack]) < 1e-3)
+        .map(({ x, z }) => Math.atan2(z, x))
+        .sort((a, b) => a - b);
+      assert.ok(angles.length > 0, `${bossId} ${attack} reaches its radius`);
+      let gap = angles[0] + Math.PI * 2 - angles.at(-1);
+      for (let i = 1; i < angles.length; i++) gap = Math.max(gap, angles[i] - angles[i - 1]);
+      assert.ok(gap <= Math.PI / 18 + 1e-3, `${bossId} ${attack} outline gap ${gap}`);
+    }
+  }
+  harness.view.dispose();
+  harness.context.dispose();
+});
+
 test('waxSpit with no target draws nothing, and decals sit 0.03 m above the floor without depth writes or shadows', () => {
   const harness = createBossHarness({ reducedMotion: false });
   harness.draw(bossState({

@@ -118,7 +118,7 @@ function makeBubbleGeometry() {
   return mergeColored(parts, 'telegraph:waxSpit:bubble', { part: 'bubble' });
 }
 
-/** Builds the spin swirl with outer tips at exactly radius 3.0. */
+/** Builds the spin swirl and its thin closed outline, both at exactly radius 3.0. */
 function makeSwirlGeometry() {
   const radius = TELEGRAPH_RADII.spin;
   const parts = [];
@@ -133,6 +133,8 @@ function makeSwirlGeometry() {
     });
     parts.push(colored(arm, i % 2 === 0 ? '#FFD45E' : '#FFB347'));
   }
+  // The arms touch the edge at only four points, so a ring marks the whole reach.
+  parts.push(colored(flatRing(radius - 0.08, radius, 36), '#FFD45E'));
   return mergeColored(parts, 'telegraph:spin:swirl', { part: 'swirl' });
 }
 
