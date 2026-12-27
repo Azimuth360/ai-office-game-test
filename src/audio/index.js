@@ -10,6 +10,7 @@ import { createMusic } from './music/index.js';
 
 const MS = 0.001;
 const FUSE_IDLE_S = 0.25;
+const FUSE_STALL_S = 0.12;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const clamp01 = (v) => clamp(v, 0, 1);
 const semitones = (n) => Math.pow(2, n / 12);
@@ -30,10 +31,41 @@ export const MIX = deepFreeze({
   ui: 0.9,
   music: 0.55,
   compressor: { threshold: -12, knee: 6, ratio: 6, attack: 0.003, release: 0.08 },
-  night: { threshold: -24, master: 0.7 },
+  night: { threshold: -24, master: 0.7, ratio: 18, lift: 5 },
+  warn: 0.101,
+  warnDuck: { sfx: -5, music: -8 },
   master: 1,
   muteRamp: 0.015,
 });
+
+/** Loudness classes, from loudest to quietest, with each class peak in dB relative to the top class. */
+export const LEVELS = deepFreeze({
+  blastMega: 0,
+  warning: -3,
+  blast: -4,
+  action: -9,
+  detail: -16,
+});
+
+/**
+ * Output level of a steady SFX input after the compressor curve (without knee or makeup gain),
+ * the night lift and master. Used by tests and balancing tools.
+ * @param {number} db input level in dB
+ * @param {boolean} on night mode
+ * @returns {number} output level in dB
+ */
+export function nightLevel(db, on) {
+  if (!finite(db)) return db;
+  const lift = on ? MIX.night.lift : 0;
+  const threshold = on ? MIX.night.threshold : MIX.compressor.threshold;
+  const ratio = on ? MIX.night.ratio : MIX.compressor.ratio;
+  const master = on ? MIX.night.master : MIX.master;
+  const input = db + lift;
+  const compressed = input <= threshold ? input : threshold + (input - threshold) / ratio;
+  return compressed + 20 * Math.log10(master);
+}
+
+const NIGHT_LIFT_GAIN = Math.pow(10, MIX.night.lift / 20);
 
 const DEFAULT_SETTINGS = Object.freeze({ musicVolume: 0.7, sfxVolume: 0.8, muted: false });
 
@@ -58,6 +90,95 @@ const SILENT_SET = new Set(SILENT_EVENTS);
 
 /** Names of event types that have a sound recipe. */
 export const EVENT_SOUND_LIST = Object.freeze(EVENT_TYPES.filter((type) => !SILENT_SET.has(type)));
+
+/**
+ * Events that carry a gameplay warning and therefore play on the warning bus.
+ * Kept in one place so recipes only describe the sound, not its routing.
+ * @param {{type?: string, phase?: string, kind?: string}|null|undefined} event
+ * @returns {boolean}
+ */
+export function isWarning(event) {
+  if (!event || typeof event !== 'object') return false;
+  switch (event.type) {
+    case 'bridge_warned':
+    case 'drop_warned':
+    case 'mutator_warned':
+      return true;
+    case 'boss_changed':
+      return event.phase === 'telegraph';
+    case 'ring_changed':
+      return event.phase === 'warn' || event.phase === 'final';
+    case 'prop_primed':
+      return event.kind === 'mine';
+    default:
+      return false;
+  }
+}
+
+/** Sound class of each non-blast event type. */
+const EVENT_CLASS = Object.freeze({
+  footstep: 'detail',
+  taunt: 'action',
+  bomb_placed: 'action',
+  bomb_grabbed: 'detail',
+  bomb_pumped: 'action',
+  bomb_thrown: 'action',
+  bomb_kicked: 'action',
+  bomb_bounced: 'detail',
+  head_bonk: 'action',
+  bomb_launched: 'action',
+  player_knocked: 'action',
+  chain_ended: 'action',
+  overcharged: 'action',
+  crate_cracked: 'detail',
+  cover_cracked: 'action',
+  cover_shattered: 'action',
+  pillar_toppled: 'action',
+  bridge_warned: 'warning',
+  bridge_collapsed: 'action',
+  bridge_restored: 'action',
+  prop_primed: 'warning',
+  prop_detonated: 'action',
+  debris_hit: 'detail',
+  perk_triggered: 'action',
+  crate_broken: 'action',
+  pickup_spawned: 'detail',
+  pickup_taken: 'action',
+  curse_changed: 'action',
+  player_launched: 'action',
+  player_stunned: 'action',
+  player_hurt: 'action',
+  player_ko: 'action',
+  mutator_warned: 'warning',
+  mutator_started: 'action',
+  mutator_ended: 'action',
+  drop_warned: 'warning',
+  ring_changed: 'warning',
+  boss_changed: 'warning',
+  boss_hit: 'action',
+  match_phase: 'action',
+  round_end: 'action',
+  match_end: 'action',
+  objective_progress: 'detail',
+  stage_cleared: 'action',
+  seat_changed: 'detail',
+});
+
+/** @param {{variant?: string, tier?: number}|number} event */
+function blastLevel(event) {
+  if (typeof event === 'number') return event === 3 ? 'blastMega' : 'blast';
+  if (!event || typeof event !== 'object') return 'blast';
+  return sizeOf(event) === 3 ? 'blastMega' : 'blast';
+}
+blastLevel.toString = () => 'blast';
+
+/**
+ * Class of every event type in EVENT_SOUND_LIST. A blast's class is a small
+ * resolver because Tier 3 is the only blastMega.
+ */
+export const EVENT_LEVEL = deepFreeze(Object.fromEntries(
+  EVENT_SOUND_LIST.map((type) => [type, type === 'blast' ? blastLevel : (EVENT_CLASS[type] ?? 'action')]),
+));
 
 /**
  * One lookup table over EVENT_TYPES. Silent entries are null.
@@ -128,19 +249,19 @@ export const PLACE = deepFreeze({
   from: [340, 220, 165, 115],
   to: [160, 95, 68, 42],
   ms: [55, 75, 105, 150],
-  gain: [0.42, 0.55, 0.68, 0.82],
+  gain: [0.71, 0.94, 1.16, 1.39],
   clickFrom: 2600,
   clickTo: 1800,
-  clickGain: 0.16,
+  clickGain: 0.27,
 });
 
 export const PUMP = deepFreeze({
   from: [240, 320, 480],
   to: [360, 540, 880],
   ms: 140,
-  gain: [0.42, 0.52, 0.62],
+  gain: [0.95, 1.05, 1.15],
   bell: [1318, 1975],
-  bellGain: [0.16, 0.12],
+  bellGain: [0.22, 0.16],
 });
 
 export const GRAB = deepFreeze({
@@ -156,7 +277,7 @@ export const THROW = deepFreeze({
   from: [2400, 1600, 1100, 720],
   to: [900, 520, 340, 190],
   ms: [110, 145, 185, 240],
-  gain: [0.4, 0.52, 0.65, 0.78],
+  gain: [0.95, 1.1, 1.25, 1.4],
   q: 1.15,
 });
 
@@ -164,17 +285,17 @@ export const KICK = deepFreeze({
   from: [240, 180, 145, 110],
   to: [90, 55, 44, 32],
   ms: 65,
-  gain: [0.52, 0.62, 0.72, 0.84],
+  gain: [0.85, 0.95, 1.05, 1.15],
   hiss: 1500,
   hissMs: 20,
-  hissGain: 0.18,
+  hissGain: 0.2,
 });
 
 export const BOUNCE = deepFreeze({
   from: [360, 210, 150, 105],
   to: [175, 85, 58, 34],
   ms: [50, 75, 105, 145],
-  gain: [0.36, 0.5, 0.64, 0.8],
+  gain: [0.82, 0.95, 1.1, 1.25],
   speedScale: 12,
   cooldown: 0.045,
   microBelow: 2,
@@ -187,7 +308,7 @@ export const HEAD_BONK = deepFreeze({
   mid: 520,
   to: 310,
   ms: 160,
-  gain: 0.58,
+  gain: 1.25,
   semitonesPerHop: 2,
 });
 
@@ -243,7 +364,7 @@ export const RING = deepFreeze({
 
 export const PROP = deepFreeze({
   barrel: { drumFrom: 185, drumTo: 55, seconds: 0.28 },
-  crystal: { hz: [1568, 2093, 2637, 3136], seconds: 0.38, gain: 0.16 },
+  crystal: { hz: [1568, 2093, 2637, 3136], seconds: 0.38, gain: 0.325 },
   mine: { beep: 1400, beepSeconds: 0.08, popFrom: 420, popTo: 120, popSeconds: 0.14, seconds: 0.26 },
 });
 
@@ -292,14 +413,14 @@ function hornBlast(voice, delay, seconds, gainScale = 1) {
   lp1.frequency.value = RING.hornThrough;
   tone(voice, {
     type: 'sawtooth', from: RING.horn[0], to: RING.horn[0], delay, seconds,
-    gain: 0.32 * gainScale, attack: 0.003, through: [lp1],
+    gain: 0.8 * gainScale, attack: 0.003, through: [lp1],
   });
   const lp2 = track(voice, voice.ctx.createBiquadFilter());
   lp2.type = 'lowpass';
   lp2.frequency.value = RING.hornThrough;
   tone(voice, {
     type: 'sawtooth', from: RING.horn[1], to: RING.horn[1], delay, seconds,
-    gain: 0.18 * gainScale, attack: 0.003, through: [lp2],
+    gain: 0.45 * gainScale, attack: 0.003, through: [lp2],
   });
 }
 
@@ -340,11 +461,11 @@ function characterSound(voice, charId, mode) {
       // Lid pop and a breath of steam.
       tone(voice, {
         type: 'sine', from: ko ? 230 : taunt ? 200 : 210, to: ko ? 80 : hurt ? 110 : 90,
-        seconds: hurt ? 0.06 : 0.09, gain: 0.55, attack: 0.001,
+        seconds: hurt ? 0.06 : 0.09, gain: hurt ? 0.98 : 0.55, attack: 0.001,
       });
       noise(voice, {
         filter: 'highpass', from: 3600, to: 2200, q: 0.7, delay: 0.02,
-        seconds: total - 0.02, gain: hurt ? 0.18 : taunt ? 0.24 : 0.28, attack: 0.01,
+        seconds: total - 0.02, gain: hurt ? 0.32 : taunt ? 0.24 : 0.28, attack: 0.01,
       });
       if (taunt) {
         tone(voice, { type: 'triangle', from: 160, to: 90, delay: 0.13, seconds: 0.08, gain: 0.4, attack: 0.002 });
@@ -354,17 +475,18 @@ function characterSound(voice, charId, mode) {
     case 'pipla': {
       // Glassy warble: bright sine tones that slide against one another.
       if (taunt) {
-        tone(voice, { type: 'sine', from: 1047, to: 1319, seconds: 0.12, gain: 0.32, attack: 0.003 });
-        tone(voice, { type: 'sine', from: 1319, to: 1568, delay: 0.09, seconds: 0.14, gain: 0.3, attack: 0.003 });
-        tone(voice, { type: 'sine', from: 1568, to: 1245, delay: 0.18, seconds: 0.14, gain: 0.26, attack: 0.003 });
+        tone(voice, { type: 'sine', from: 1047, to: 1319, seconds: 0.12, gain: 0.47, attack: 0.003 });
+        tone(voice, { type: 'sine', from: 1319, to: 1568, delay: 0.09, seconds: 0.14, gain: 0.44, attack: 0.003 });
+        tone(voice, { type: 'sine', from: 1568, to: 1245, delay: 0.18, seconds: 0.14, gain: 0.38, attack: 0.003 });
       } else if (ko) {
         tone(voice, { type: 'sine', from: 1568, to: 784, seconds: 0.22, gain: 0.38, attack: 0.004 });
         tone(voice, { type: 'sine', from: 2093, to: 1047, delay: 0.08, seconds: 0.25, gain: 0.28, attack: 0.004 });
         tone(voice, { type: 'triangle', from: 1245, to: 622, delay: 0.18, seconds: 0.26, gain: 0.22, attack: 0.004 });
       } else {
-        tone(voice, { type: 'sine', from: 1200, to: 1500, seconds: 0.09, gain: 0.34, attack: 0.002 });
-        tone(voice, { type: 'sine', from: 1600, to: 1100, delay: 0.04, seconds: 0.11, gain: 0.28, attack: 0.002 });
-        tone(voice, { type: 'triangle', from: 900, to: 1300, delay: 0.06, seconds: 0.1, gain: 0.15, attack: 0.002 });
+        const hurtScale = hurt ? 1.69 : 1;
+        tone(voice, { type: 'sine', from: 1200, to: 1500, seconds: 0.09, gain: 0.34 * hurtScale, attack: 0.002 });
+        tone(voice, { type: 'sine', from: 1600, to: 1100, delay: 0.04, seconds: 0.11, gain: 0.28 * hurtScale, attack: 0.002 });
+        tone(voice, { type: 'triangle', from: 900, to: 1300, delay: 0.06, seconds: 0.1, gain: 0.15 * hurtScale, attack: 0.002 });
       }
       break;
     }
@@ -376,23 +498,24 @@ function characterSound(voice, charId, mode) {
       lp.frequency.value = 2200;
       tone(voice, {
         type: 'sawtooth', from: ko ? 160 : taunt ? 130 : 180, to: ko ? 45 : taunt ? 70 : 80,
-        seconds: buzz, gain: 0.45, attack: 0.002, through: [lp],
+        seconds: buzz, gain: hurt ? 0.9 : taunt ? 0.67 : 0.45, attack: 0.002, through: [lp],
       });
       noise(voice, {
         filter: 'bandpass', from: 2600, to: 1200, q: 2, seconds: Math.min(0.12, total),
-        gain: 0.2, attack: 0.001,
+        gain: hurt ? 0.4 : taunt ? 0.3 : 0.2, attack: 0.001,
       });
       if (taunt) {
-        tone(voice, { type: 'square', from: 420, to: 180, delay: 0.12, seconds: 0.12, gain: 0.22, attack: 0.002 });
+        tone(voice, { type: 'square', from: 420, to: 180, delay: 0.12, seconds: 0.12, gain: 0.33, attack: 0.002 });
       }
       break;
     }
     case 'dob': {
       // Soft fwump, mostly low body with a slow attack.
       const dur = ko ? 0.34 : taunt ? 0.2 : 0.14;
-      tone(voice, { type: 'sine', from: 130, to: 48, seconds: dur, gain: 0.55, attack: 0.025 });
+      tone(voice, { type: 'sine', from: 130, to: 48, seconds: dur,
+        gain: hurt ? 1.3 : taunt ? 0.79 : 0.55, attack: 0.025 });
       if (taunt) {
-        tone(voice, { type: 'sine', from: 100, to: 42, delay: 0.16, seconds: 0.14, gain: 0.35, attack: 0.02 });
+        tone(voice, { type: 'sine', from: 100, to: 42, delay: 0.16, seconds: 0.14, gain: 0.51, attack: 0.02 });
       }
       if (ko) {
         tone(voice, { type: 'sine', from: 90, to: 30, delay: 0.2, seconds: 0.26, gain: 0.4, attack: 0.03 });
@@ -405,10 +528,10 @@ function characterSound(voice, charId, mode) {
         sweep2(voice, { from: 520, mid: 760, to: 220, seconds: 0.2, gain: 0.4 });
         sweep2(voice, { from: 620, mid: 420, to: 160, delay: 0.16, seconds: 0.26, gain: 0.3 });
       } else if (taunt) {
-        sweep2(voice, { from: 330, mid: 660, to: 420, seconds: 0.14, gain: 0.42 });
-        sweep2(voice, { from: 440, mid: 880, to: 520, delay: 0.11, seconds: 0.18, gain: 0.32 });
+        sweep2(voice, { from: 330, mid: 660, to: 420, seconds: 0.14, gain: 0.735 });
+        sweep2(voice, { from: 440, mid: 880, to: 520, delay: 0.11, seconds: 0.18, gain: 0.56 });
       } else {
-        sweep2(voice, { from: 320, mid: 640, to: 310, seconds: 0.15, gain: 0.45 });
+        sweep2(voice, { from: 320, mid: 640, to: 310, seconds: 0.15, gain: hurt ? 1.3 : 0.45 });
       }
       break;
     }
@@ -419,8 +542,8 @@ function characterSound(voice, charId, mode) {
       const tick = (delay, hz, gain) => tone(voice, {
         type: 'square', from: hz, to: hz, delay, seconds: 0.018, gain, attack: 0.0005,
       });
-      tick(0, base, 0.3);
-      tick(ko ? 0.16 : 0.07, base * 0.72, 0.24);
+      tick(0, base, hurt ? 0.72 : 0.3);
+      tick(ko ? 0.16 : 0.07, base * 0.72, hurt ? 0.58 : 0.24);
       if (taunt) {
         tick(0.14, base, 0.26);
         tick(0.21, base * 0.72, 0.2);
@@ -534,6 +657,10 @@ export function createAudio(options = {}) {
   let lastFuseKey = null;
   let lastHandleEventsAt = null;
   let fusesStale = false;
+  let lastTickSeen;
+  let lastTickChangeAt = null;
+  let tickStalled = false;
+  let suppressedFuseKey = null;
   let realCtx = null;
   let graph = null;
   let music = null;
@@ -547,9 +674,10 @@ export function createAudio(options = {}) {
   const lastBounce = new Map();
 
   // Music ducking: overlapping ducks take the deepest level, never the sum.
-  let ducks = [];
-  let duckTarget = 1;
-  let duckRelease = 0.1;
+  const musicDuck = { items: [], target: 1, release: 0.1 };
+  const sfxDuck = { items: [], target: 1, release: 0.1 };
+  const lastWarnAt = new Map();
+  const warnVoices = new Set();
 
   function currentTime() {
     if (realCtx) return realCtx.currentTime;
@@ -616,14 +744,35 @@ export function createAudio(options = {}) {
 
   function playSfx(event, { priority, seconds, build }) {
     if (disposed) return null;
+    const warning = isWarning(event);
+    const onWarnBus = warning && Boolean(graph?.warn);
+    if (onWarnBus) {
+      const now = currentTime();
+      const previous = lastWarnAt.get(event.type);
+      if (previous !== undefined && now - previous < 0.06 - 1e-9) return null;
+      for (const voice of warnVoices) {
+        if (!voice || !(voice.until > now)) warnVoices.delete(voice);
+      }
+      if (warnVoices.size >= 3) return null;
+    }
     const where = spatial(event, lastState);
-    return voices.play({
-      priority,
+    const spec = {
+      priority: warning ? PRIORITY.critical : priority,
       seconds,
       gain: where.distGain,
       pan: where.pan,
       build: (voice) => build(voice, event, lastState),
-    });
+    };
+    if (onWarnBus) spec.output = graph.warn;
+    const voice = voices.play(spec);
+    if (onWarnBus && voice) {
+      const now = currentTime();
+      warnVoices.add(voice);
+      lastWarnAt.set(event.type, now);
+      addDuck({ db: MIX.warnDuck.sfx, attack: 0.01, release: 0.18 }, seconds, sfxDuck);
+      addDuck({ db: MIX.warnDuck.music, attack: 0.01, release: 0.18 }, seconds, musicDuck);
+    }
+    return voice;
   }
 
   function playUi({ priority, seconds, build }) {
@@ -645,55 +794,67 @@ export function createAudio(options = {}) {
     return ENUMS.CharId.includes(charId) ? charId : 'tuggs';
   }
 
-  function addDuck(duck, holdSeconds) {
+  function addDuck(duck, holdSeconds, channel = musicDuck) {
     if (!graph || disposed || !duck || !finite(duck.db)) return;
     const now = realCtx.currentTime;
     const level = Math.pow(10, duck.db / 20);
     const until = now + Math.max(0.06, finite(holdSeconds) ? holdSeconds : 0.06);
-    ducks.push({
+    channel.items.push({
       level,
       until,
       attack: Math.max(0.0005, finite(duck.attack) ? duck.attack : 0.005),
       release: Math.max(0.0005, finite(duck.release) ? duck.release : 0.1),
     });
-    scheduleDuck(now);
+    scheduleDuck(now, channel);
   }
 
-  function scheduleDuck(now) {
+  function scheduleDuck(now, channel = musicDuck) {
     if (!graph) return;
-    let releaseFor = duckRelease;
+    const param = channel === sfxDuck ? graph.sfxDuck.gain : graph.duck.gain;
+    let releaseFor = channel.release;
     const remaining = [];
-    for (const item of ducks) {
+    for (const item of channel.items) {
       if (item.until + item.release <= now) continue;
       if (item.until <= now) releaseFor = Math.max(releaseFor, item.release);
       remaining.push(item);
     }
-    ducks = remaining;
+    channel.items = remaining;
     let deepest = null;
-    for (const item of ducks) {
+    for (const item of channel.items) {
       if (item.until > now && (!deepest || item.level < deepest.level)) deepest = item;
     }
     const desired = deepest ? deepest.level : 1;
-    if (desired < duckTarget - 1e-9) {
-      glide(graph.duck.gain, desired, now, Math.max(0.0005, deepest.attack / 7));
-      duckTarget = desired;
-      duckRelease = deepest.release;
-    } else if (desired > duckTarget + 1e-9) {
-      const allDone = ducks.every((item) => item.until + item.release <= now);
-      if (allDone) graph.duck.gain.value = desired;
-      else glide(graph.duck.gain, desired, now, Math.max(0.0005, releaseFor / 7));
-      duckTarget = desired;
+    if (desired < channel.target - 1e-9) {
+      glide(param, desired, now, Math.max(0.0005, deepest.attack / 7));
+      channel.target = desired;
+      channel.release = deepest.release;
+    } else if (desired > channel.target + 1e-9) {
+      const allDone = channel.items.every((item) => item.until + item.release <= now);
+      if (allDone) param.value = desired;
+      else glide(param, desired, now, Math.max(0.0005, releaseFor / 7));
+      channel.target = desired;
     }
+  }
+
+  function scheduleDucks(now) {
+    scheduleDuck(now, musicDuck);
+    scheduleDuck(now, sfxDuck);
   }
 
   function resetForRound() {
     voices.reset();
     lastBounce.clear();
-    ducks = [];
-    duckTarget = 1;
+    lastWarnAt.clear();
+    warnVoices.clear();
+    for (const channel of [musicDuck, sfxDuck]) {
+      channel.items = [];
+      channel.target = 1;
+      channel.release = 0.1;
+    }
     if (graph) {
       try {
         graph.duck.gain.value = 1;
+        graph.sfxDuck.gain.value = 1;
       } catch {
         // A reset must never break the round.
       }
@@ -711,6 +872,15 @@ export function createAudio(options = {}) {
       return;
     }
     if (effective !== lastState || !lastState) lastState = effective;
+    if (suppressedFuseKey !== null) {
+      if (fuseKeyOf(effective) === suppressedFuseKey) {
+        lastSyncState = effective;
+        lastSyncTick = effective.tick;
+        lastFuseKey = suppressedFuseKey;
+        return;
+      }
+      suppressedFuseKey = null;
+    }
     lastSyncState = effective;
     lastSyncTick = effective.tick;
     lastFuseKey = fuseKeyOf(effective);
@@ -750,6 +920,35 @@ export function createAudio(options = {}) {
     return key;
   }
 
+  /**
+   * Tracks tick time. A held tick is a hitstop at first, then an online stall once it lasts long enough;
+   * the fuse loops fade out and stay out until the tick moves again.
+   * @param {object|null} state
+   * @param {number} now audio seconds
+   */
+  function noteTick(state, now) {
+    if (!state || !finite(state.tick)) return;
+    if (state.tick !== lastTickSeen) {
+      lastTickSeen = state.tick;
+      lastTickChangeAt = now;
+      tickStalled = false;
+      return;
+    }
+    if (!tickStalled && lastTickChangeAt !== null && now - lastTickChangeAt >= FUSE_STALL_S) {
+      tickStalled = true;
+      if (!disposed) {
+        try {
+          voices.setFuses([], buildFuse);
+        } catch {
+          // A stall must never break the game loop.
+        }
+        lastSyncState = state;
+        lastSyncTick = state.tick;
+        lastFuseKey = fuseKeyOf(state);
+      }
+    }
+  }
+
   // ---- Event map. Every EVENT_TYPES entry is either in sounds or in SILENT_EVENTS. ----
 
   function handleBlast(event) {
@@ -768,7 +967,7 @@ export function createAudio(options = {}) {
         priority: PRIORITY.micro,
         seconds: 0.07,
         build(voice) {
-          noise(voice, { filter: 'lowpass', from: 520, to: 180, q: 0.8, seconds: 0.06, gain: 0.14, attack: 0.001 });
+          noise(voice, { filter: 'lowpass', from: 520, to: 180, q: 0.8, seconds: 0.06, gain: 0.55, attack: 0.001 });
         },
       });
     },
@@ -937,10 +1136,10 @@ export function createAudio(options = {}) {
         build(voice) {
           noise(voice, {
             filter: 'bandpass', from: 320, to: 1450, q: 1.1,
-            seconds: 0.18, gain: 0.38 * scale, attack: 0.003,
+            seconds: 0.18, gain: 0.82 * scale, attack: 0.003,
           });
           tone(voice, {
-            type: 'sine', from: 150, to: 70, seconds: 0.08, gain: 0.4 * scale, attack: 0.002,
+            type: 'sine', from: 150, to: 70, seconds: 0.08, gain: 0.86 * scale, attack: 0.002,
           });
         },
       });
@@ -955,11 +1154,11 @@ export function createAudio(options = {}) {
         build(voice) {
           noise(voice, {
             filter: 'bandpass', from: 520, to: 1600, q: 1,
-            seconds: 0.12, gain: 0.32 * scale, attack: 0.003,
+            seconds: 0.12, gain: 0.68 * scale, attack: 0.003,
           });
           tone(voice, {
             type: 'sine', from: 150, to: 55, delay: 0.02, seconds: 0.1,
-            gain: 0.45 * scale, attack: 0.002,
+            gain: 0.95 * scale, attack: 0.002,
           });
         },
       });
@@ -973,8 +1172,8 @@ export function createAudio(options = {}) {
         seconds: 0.32,
         build(voice) {
           for (const hz of notes) {
-            tone(voice, { type: 'sine', from: hz, to: hz, seconds: 0.32, gain: 0.18, attack: 0.006 });
-            tone(voice, { type: 'triangle', from: hz, to: hz, seconds: 0.32, gain: 0.08, attack: 0.006 });
+            tone(voice, { type: 'sine', from: hz, to: hz, seconds: 0.32, gain: 0.3, attack: 0.006 });
+            tone(voice, { type: 'triangle', from: hz, to: hz, seconds: 0.32, gain: 0.135, attack: 0.006 });
           }
         },
       });
@@ -989,7 +1188,7 @@ export function createAudio(options = {}) {
           notes.forEach((hz, i) => {
             tone(voice, {
               type: 'triangle', from: hz, to: hz * 1.03, delay: i * 0.07,
-              seconds: 0.18, gain: 0.28, attack: 0.003,
+              seconds: 0.18, gain: 0.42, attack: 0.003,
             });
           });
         },
@@ -1011,7 +1210,7 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.1,
         build(voice) {
-          crack(voice, 0.1, 1);
+          crack(voice, 0.1, 1.9);
         },
       });
     },
@@ -1052,15 +1251,15 @@ export function createAudio(options = {}) {
             const delay = i * BRIDGE.warnEveryMs * MS;
             tone(voice, {
               type: 'sawtooth', from: BRIDGE.groanFrom, to: BRIDGE.groanTo, delay,
-              seconds: 0.42, gain: 0.35, attack: 0.01,
+              seconds: 0.42, gain: 0.47, attack: 0.01,
             });
             tone(voice, {
               type: 'sine', from: BRIDGE.warnHz[0], to: BRIDGE.warnHz[0], delay: delay + 0.02,
-              seconds: 0.18, gain: 0.16, attack: 0.003,
+              seconds: 0.18, gain: 0.22, attack: 0.003,
             });
             tone(voice, {
               type: 'sine', from: BRIDGE.warnHz[1], to: BRIDGE.warnHz[1], delay: delay + 0.12,
-              seconds: 0.18, gain: 0.12, attack: 0.003,
+              seconds: 0.18, gain: 0.165, attack: 0.003,
             });
           }
         },
@@ -1074,18 +1273,18 @@ export function createAudio(options = {}) {
         build(voice) {
           noise(voice, {
             filter: 'bandpass', from: BRIDGE.collapseSnap, to: BRIDGE.collapseSnap, q: 3,
-            seconds: 0.04, gain: 0.5, attack: 0.0005,
+            seconds: 0.04, gain: 0.28, attack: 0.0005,
           });
           const delays = [0.06, 0.15, 0.25, 0.37];
           BRIDGE.collapseKnocks.forEach((hz, i) => {
             tone(voice, {
               type: 'triangle', from: hz, to: hz * 0.82, delay: delays[i],
-              seconds: 0.09, gain: 0.35, attack: 0.002,
+              seconds: 0.09, gain: 0.2, attack: 0.002,
             });
           });
           noise(voice, {
             filter: 'lowpass', from: BRIDGE.collapseNoiseFrom, to: BRIDGE.collapseNoiseTo, q: 0.8,
-            delay: 0.02, seconds: 0.55, gain: 0.55, attack: 0.01,
+            delay: 0.02, seconds: 0.55, gain: 0.31, attack: 0.01,
           });
         },
       });
@@ -1096,10 +1295,10 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.4,
         build(voice) {
-          tone(voice, { type: 'triangle', from: 300, to: 720, seconds: 0.3, gain: 0.35, attack: 0.01 });
+          tone(voice, { type: 'triangle', from: 300, to: 720, seconds: 0.3, gain: 0.9, attack: 0.01 });
           noise(voice, {
             filter: 'bandpass', from: 600, to: 1500, q: 1,
-            seconds: 0.25, gain: 0.15, attack: 0.01,
+            seconds: 0.25, gain: 0.4, attack: 0.01,
           });
         },
       });
@@ -1112,10 +1311,10 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.16,
           build(voice) {
-            tone(voice, { type: 'triangle', from: 170, to: 110, seconds: 0.12, gain: 0.4, attack: 0.002 });
+            tone(voice, { type: 'triangle', from: 170, to: 110, seconds: 0.12, gain: 1.85, attack: 0.002 });
             noise(voice, {
               filter: 'bandpass', from: 3000, to: 1800, q: 1,
-              seconds: 0.1, gain: 0.15, attack: 0.002,
+              seconds: 0.1, gain: 0.75, attack: 0.002,
             });
           },
         });
@@ -1124,8 +1323,8 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.2,
           build(voice) {
-            tone(voice, { type: 'sine', from: 1568, to: 1568, seconds: 0.18, gain: 0.22, attack: 0.003 });
-            tone(voice, { type: 'sine', from: 2093, to: 2093, seconds: 0.18, gain: 0.15, attack: 0.003 });
+            tone(voice, { type: 'sine', from: 1568, to: 1568, seconds: 0.18, gain: 1.55, attack: 0.003 });
+            tone(voice, { type: 'sine', from: 2093, to: 2093, seconds: 0.18, gain: 0.95, attack: 0.003 });
           },
         });
       } else {
@@ -1133,9 +1332,9 @@ export function createAudio(options = {}) {
           priority: PRIORITY.high,
           seconds: 0.18,
           build(voice) {
-            tone(voice, { type: 'square', from: 1400, to: 1400, seconds: 0.06, gain: 0.26, attack: 0.001 });
+            tone(voice, { type: 'square', from: 1400, to: 1400, seconds: 0.06, gain: 1.35, attack: 0.001 });
             tone(voice, {
-              type: 'square', from: 1400, to: 1400, delay: 0.09, seconds: 0.06, gain: 0.22, attack: 0.001,
+              type: 'square', from: 1400, to: 1400, delay: 0.09, seconds: 0.06, gain: 1.2, attack: 0.001,
             });
           },
         });
@@ -1150,7 +1349,7 @@ export function createAudio(options = {}) {
           build(voice) {
             tone(voice, {
               type: 'triangle', from: PROP.barrel.drumFrom, to: PROP.barrel.drumTo,
-              seconds: 0.24, gain: 0.7, attack: 0.002,
+              seconds: 0.24, gain: 1.3, attack: 0.002,
             });
           },
         });
@@ -1191,7 +1390,7 @@ export function createAudio(options = {}) {
 
     debris_hit(event) {
       const speed = finite(event.speed) ? event.speed : 0;
-      const gain = clamp(0.05 + speed * 0.035, 0.05, 0.35);
+      const gain = clamp(0.25 + speed * 0.06, 0.41, 0.8);
       playSfx(event, {
         priority: PRIORITY.micro,
         seconds: 0.05,
@@ -1211,11 +1410,11 @@ export function createAudio(options = {}) {
         seconds: 0.24,
         build(voice) {
           tone(voice, {
-            type: 'triangle', from: pair[0], to: pair[0], seconds: 0.12, gain: 0.25, attack: 0.003,
+            type: 'triangle', from: pair[0], to: pair[0], seconds: 0.12, gain: 0.67, attack: 0.003,
           });
           tone(voice, {
             type: 'triangle', from: pair[1], to: pair[1], delay: 0.08,
-            seconds: 0.14, gain: 0.22, attack: 0.003,
+            seconds: 0.14, gain: 0.58, attack: 0.003,
           });
         },
       });
@@ -1238,10 +1437,10 @@ export function createAudio(options = {}) {
         seconds: 0.16,
         build(voice) {
           tone(voice, {
-            type: 'sine', from: hz * 0.75, to: hz * 1.25, seconds: 0.14, gain: 0.16, attack: 0.004,
+            type: 'sine', from: hz * 0.75, to: hz * 1.25, seconds: 0.14, gain: 0.4, attack: 0.004,
           });
           tone(voice, {
-            type: 'triangle', from: hz, to: hz, seconds: 0.14, gain: 0.07, attack: 0.004,
+            type: 'triangle', from: hz, to: hz, seconds: 0.14, gain: 0.18, attack: 0.004,
           });
         },
       });
@@ -1253,10 +1452,10 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.22,
         build(voice) {
-          tone(voice, { type: 'sine', from: hz, to: hz * 1.5, seconds: 0.12, gain: 0.24, attack: 0.003 });
+          tone(voice, { type: 'sine', from: hz, to: hz * 1.5, seconds: 0.12, gain: 0.7, attack: 0.003 });
           tone(voice, {
             type: 'sine', from: hz * 1.5, to: hz * 1.5, delay: 0.07,
-            seconds: 0.14, gain: 0.2, attack: 0.003,
+            seconds: 0.14, gain: 0.6, attack: 0.003,
           });
         },
       });
@@ -1270,15 +1469,15 @@ export function createAudio(options = {}) {
         build(voice) {
           if (active) {
             tone(voice, {
-              type: 'sawtooth', from: 220, to: 90, seconds: 0.3, gain: 0.28, attack: 0.02,
+              type: 'sawtooth', from: 220, to: 90, seconds: 0.3, gain: 0.84, attack: 0.02,
             });
             tone(voice, {
-              type: 'triangle', from: 233, to: 95, seconds: 0.3, gain: 0.16, attack: 0.02,
+              type: 'triangle', from: 233, to: 95, seconds: 0.3, gain: 0.48, attack: 0.02,
             });
           } else {
-            tone(voice, { type: 'sine', from: 330, to: 660, seconds: 0.24, gain: 0.3, attack: 0.005 });
+            tone(voice, { type: 'sine', from: 330, to: 660, seconds: 0.24, gain: 0.78, attack: 0.005 });
             tone(voice, {
-              type: 'triangle', from: 660, to: 990, delay: 0.06, seconds: 0.2, gain: 0.2, attack: 0.005,
+              type: 'triangle', from: 660, to: 990, delay: 0.06, seconds: 0.2, gain: 0.52, attack: 0.005,
             });
           }
         },
@@ -1293,10 +1492,10 @@ export function createAudio(options = {}) {
         build(voice) {
           noise(voice, {
             filter: 'bandpass', from: base * 0.6, to: base * 2, q: 1,
-            seconds: 0.18, gain: 0.36, attack: 0.004,
+            seconds: 0.18, gain: 0.66, attack: 0.004,
           });
           tone(voice, {
-            type: 'sine', from: base * 0.22, to: base * 0.1, seconds: 0.1, gain: 0.35, attack: 0.002,
+            type: 'sine', from: base * 0.22, to: base * 0.1, seconds: 0.1, gain: 0.66, attack: 0.002,
           });
         },
       });
@@ -1307,9 +1506,9 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.36,
         build(voice) {
-          tone(voice, { type: 'triangle', from: 620, to: 420, seconds: 0.16, gain: 0.25, attack: 0.004 });
+          tone(voice, { type: 'triangle', from: 620, to: 420, seconds: 0.16, gain: 0.69, attack: 0.004 });
           tone(voice, {
-            type: 'triangle', from: 440, to: 520, delay: 0.17, seconds: 0.18, gain: 0.22, attack: 0.004,
+            type: 'triangle', from: 440, to: 520, delay: 0.17, seconds: 0.18, gain: 0.61, attack: 0.004,
           });
         },
       });
@@ -1347,7 +1546,7 @@ export function createAudio(options = {}) {
           for (let i = 0; i < 3; i++) {
             tone(voice, {
               type: 'square', from: i === 2 ? base * 1.33 : base, to: i === 2 ? base * 1.33 : base,
-              delay: i * 0.16, seconds: 0.1, gain: 0.22, attack: 0.002,
+              delay: i * 0.16, seconds: 0.1, gain: 0.86, attack: 0.002,
             });
           }
         },
@@ -1361,12 +1560,12 @@ export function createAudio(options = {}) {
         build(voice) {
           [330, 440, 660].forEach((hz, i) => {
             tone(voice, {
-              type: 'triangle', from: hz, to: hz, delay: i * 0.06, seconds: 0.3, gain: 0.2, attack: 0.01,
+              type: 'triangle', from: hz, to: hz, delay: i * 0.06, seconds: 0.3, gain: 0.34, attack: 0.01,
             });
           });
           noise(voice, {
             filter: 'bandpass', from: 500, to: 2500, q: 1,
-            seconds: 0.3, gain: 0.18, attack: 0.02,
+            seconds: 0.3, gain: 0.31, attack: 0.02,
           });
         },
       });
@@ -1377,9 +1576,9 @@ export function createAudio(options = {}) {
         priority: PRIORITY.medium,
         seconds: 0.4,
         build(voice) {
-          tone(voice, { type: 'triangle', from: 660, to: 330, seconds: 0.15, gain: 0.22, attack: 0.004 });
+          tone(voice, { type: 'triangle', from: 660, to: 330, seconds: 0.15, gain: 0.68, attack: 0.004 });
           tone(voice, {
-            type: 'triangle', from: 440, to: 220, delay: 0.12, seconds: 0.2, gain: 0.2, attack: 0.004,
+            type: 'triangle', from: 440, to: 220, delay: 0.12, seconds: 0.2, gain: 0.62, attack: 0.004,
           });
         },
       });
@@ -1390,9 +1589,9 @@ export function createAudio(options = {}) {
         priority: PRIORITY.high,
         seconds: 0.4,
         build(voice) {
-          tone(voice, { type: 'sine', from: 1800, to: 480, seconds: 0.32, gain: 0.3, attack: 0.004 });
+          tone(voice, { type: 'sine', from: 1800, to: 480, seconds: 0.32, gain: 1.75, attack: 0.004 });
           tone(voice, {
-            type: 'triangle', from: 1320, to: 360, delay: 0.04, seconds: 0.28, gain: 0.14, attack: 0.004,
+            type: 'triangle', from: 1320, to: 360, delay: 0.04, seconds: 0.28, gain: 0.82, attack: 0.004,
           });
         },
       });
@@ -1419,7 +1618,7 @@ export function createAudio(options = {}) {
           build(voice) {
             tone(voice, {
               type: 'sine', from: RING.shrinkFrom, to: RING.shrinkTo,
-              seconds: 0.35, gain: 0.3, attack: 0.004,
+              seconds: 0.35, gain: 2.5, attack: 0.004,
             });
           },
         });
@@ -1438,25 +1637,25 @@ export function createAudio(options = {}) {
               for (let i = 0; i < 3; i++) {
                 noise(voice, {
                   filter: 'bandpass', from: 2400, to: 600, q: 1.4,
-                  delay: i * 0.26, seconds: 0.2, gain: 0.3, attack: 0.01,
+                  delay: i * 0.26, seconds: 0.2, gain: 0.85, attack: 0.01,
                 });
               }
             } else if (attack === 'spin') {
               for (let i = 0; i < 3; i++) {
                 tone(voice, {
                   type: 'sine', from: 520 + i * 140, to: 700 + i * 140,
-                  delay: i * 0.24, seconds: 0.22, gain: 0.26, attack: 0.01,
+                  delay: i * 0.24, seconds: 0.22, gain: 0.85, attack: 0.01,
                 });
               }
             } else {
               for (let i = 0; i < 3; i++) {
                 tone(voice, {
                   type: 'sawtooth', from: 110, to: 70, delay: i * 0.26,
-                  seconds: 0.24, gain: 0.32, attack: 0.01,
+                  seconds: 0.24, gain: 0.57, attack: 0.01,
                 });
                 tone(voice, {
                   type: 'triangle', from: 330, to: 220, delay: i * 0.26,
-                  seconds: 0.2, gain: 0.16, attack: 0.01,
+                  seconds: 0.2, gain: 0.28, attack: 0.01,
                 });
               }
             }
@@ -1470,15 +1669,15 @@ export function createAudio(options = {}) {
             if (event.attack === 'waxSpit') {
               noise(voice, {
                 filter: 'bandpass', from: 2800, to: 400, q: 1.2,
-                seconds: 0.45, gain: 0.42, attack: 0.005,
+                seconds: 0.45, gain: 2.5, attack: 0.005,
               });
             } else {
               tone(voice, {
-                type: 'sine', from: 160, to: 40, seconds: 0.32, gain: 0.68, attack: 0.003,
+                type: 'sine', from: 160, to: 40, seconds: 0.32, gain: 1.7, attack: 0.003,
               });
               noise(voice, {
                 filter: 'bandpass', from: 2200, to: 800, q: 1.3,
-                seconds: 0.07, gain: 0.35, attack: 0.001,
+                seconds: 0.07, gain: 0.85, attack: 0.001,
               });
             }
           },
@@ -1488,10 +1687,10 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.36,
           build(voice) {
-            tone(voice, { type: 'sawtooth', from: 92, to: 68, seconds: 0.3, gain: 0.24, attack: 0.02 });
+            tone(voice, { type: 'sawtooth', from: 92, to: 68, seconds: 0.3, gain: 1.45, attack: 0.02 });
             noise(voice, {
               filter: 'lowpass', from: 420, to: 220, q: 0.7,
-              seconds: 0.26, gain: 0.18, attack: 0.02,
+              seconds: 0.26, gain: 1.1, attack: 0.02,
             });
           },
         });
@@ -1503,7 +1702,7 @@ export function createAudio(options = {}) {
             [880, 1320, 1760].forEach((hz, i) => {
               tone(voice, {
                 type: 'sine', from: hz, to: hz * 1.05, delay: i * 0.06,
-                seconds: 0.24, gain: 0.18, attack: 0.004,
+                seconds: 0.24, gain: 0.85, attack: 0.004,
               });
             });
           },
@@ -1516,7 +1715,7 @@ export function createAudio(options = {}) {
             [660, 440, 220].forEach((hz, i) => {
               tone(voice, {
                 type: 'triangle', from: hz, to: hz, delay: i * 0.12,
-                seconds: 0.5, gain: 0.24, attack: 0.01,
+                seconds: 0.5, gain: 0.85, attack: 0.01,
               });
             });
           },
@@ -1526,7 +1725,7 @@ export function createAudio(options = {}) {
           priority: PRIORITY.low,
           seconds: 0.36,
           build(voice) {
-            tone(voice, { type: 'sine', from: 84, to: 52, seconds: 0.3, gain: 0.2, attack: 0.03 });
+            tone(voice, { type: 'sine', from: 84, to: 52, seconds: 0.3, gain: 2.55, attack: 0.03 });
           },
         });
       }
@@ -1537,10 +1736,10 @@ export function createAudio(options = {}) {
         priority: PRIORITY.high,
         seconds: 0.22,
         build(voice) {
-          tone(voice, { type: 'sine', from: 240, to: 60, seconds: 0.18, gain: 0.55, attack: 0.002 });
+          tone(voice, { type: 'sine', from: 240, to: 60, seconds: 0.18, gain: 0.85, attack: 0.002 });
           noise(voice, {
             filter: 'bandpass', from: 2200, to: 900, q: 1.4,
-            seconds: 0.05, gain: 0.3, attack: 0.001,
+            seconds: 0.05, gain: 0.46, attack: 0.001,
           });
         },
       });
@@ -1553,7 +1752,7 @@ export function createAudio(options = {}) {
           priority: PRIORITY.medium,
           seconds: 0.3,
           build(voice) {
-            tone(voice, { type: 'triangle', from: 220, to: 330, seconds: 0.25, gain: 0.2, attack: 0.01 });
+            tone(voice, { type: 'triangle', from: 220, to: 330, seconds: 0.25, gain: 1.3, attack: 0.01 });
           },
         });
       } else if (phase === 'countdown') {
@@ -1561,7 +1760,7 @@ export function createAudio(options = {}) {
           priority: PRIORITY.high,
           seconds: 0.15,
           build(voice) {
-            tone(voice, { type: 'square', from: 660, to: 660, seconds: 0.12, gain: 0.24, attack: 0.002 });
+            tone(voice, { type: 'square', from: 660, to: 660, seconds: 0.12, gain: 1.3, attack: 0.002 });
           },
         });
       } else if (phase === 'playing') {
@@ -1572,7 +1771,7 @@ export function createAudio(options = {}) {
             [440, 660, 880].forEach((hz, i) => {
               tone(voice, {
                 type: 'triangle', from: hz, to: hz, delay: i * 0.06,
-                seconds: 0.2, gain: 0.24, attack: 0.003,
+                seconds: 0.2, gain: 0.43, attack: 0.003,
               });
             });
           },
@@ -1585,7 +1784,7 @@ export function createAudio(options = {}) {
             for (let i = 0; i < 3; i++) {
               tone(voice, {
                 type: 'square', from: i % 2 === 0 ? 880 : 1175, to: i % 2 === 0 ? 880 : 1175,
-                delay: i * 0.16, seconds: 0.13, gain: 0.22, attack: 0.002,
+                delay: i * 0.16, seconds: 0.13, gain: 0.43, attack: 0.002,
               });
             }
           },
@@ -1602,7 +1801,7 @@ export function createAudio(options = {}) {
           notes.forEach((hz, i) => {
             tone(voice, {
               type: 'triangle', from: hz, to: hz, delay: i * 0.12,
-              seconds: 0.3, gain: 0.22, attack: 0.004,
+              seconds: 0.3, gain: 0.65, attack: 0.004,
             });
           });
         },
@@ -1617,7 +1816,7 @@ export function createAudio(options = {}) {
           [523.25, 659.25, 783.99, 1046.5].forEach((hz, i) => {
             tone(voice, {
               type: 'triangle', from: hz, to: hz, delay: i * 0.1,
-              seconds: 0.4, gain: 0.22, attack: 0.005,
+              seconds: 0.4, gain: 0.33, attack: 0.005,
             });
           });
         },
@@ -1629,7 +1828,7 @@ export function createAudio(options = {}) {
         priority: PRIORITY.low,
         seconds: 0.12,
         build(voice) {
-          tone(voice, { type: 'sine', from: 880, to: 1100, seconds: 0.1, gain: 0.2, attack: 0.002 });
+          tone(voice, { type: 'sine', from: 880, to: 1100, seconds: 0.1, gain: 0.55, attack: 0.002 });
         },
       });
     },
@@ -1655,11 +1854,11 @@ export function createAudio(options = {}) {
         seconds: 0.16,
         build(voice) {
           if (event.kind === 'off') {
-            tone(voice, { type: 'sine', from: 520, to: 330, seconds: 0.14, gain: 0.18, attack: 0.003 });
+            tone(voice, { type: 'sine', from: 520, to: 330, seconds: 0.14, gain: 0.52, attack: 0.003 });
           } else if (event.kind === 'bot') {
-            tone(voice, { type: 'triangle', from: 440, to: 440, seconds: 0.12, gain: 0.18, attack: 0.003 });
+            tone(voice, { type: 'triangle', from: 440, to: 440, seconds: 0.12, gain: 0.56, attack: 0.003 });
           } else {
-            tone(voice, { type: 'sine', from: 660, to: 880, seconds: 0.14, gain: 0.2, attack: 0.003 });
+            tone(voice, { type: 'sine', from: 660, to: 880, seconds: 0.14, gain: 0.58, attack: 0.003 });
           }
         },
       });
@@ -1696,6 +1895,17 @@ export function createAudio(options = {}) {
     stagecleared: 'stageClear',
     stageclearsting: 'stageClear',
     uistageclear: 'stageClear',
+    waiting: 'waiting',
+    wait: 'waiting',
+    uiwaiting: 'waiting',
+    reconnecting: 'reconnecting',
+    reconnect: 'reconnecting',
+    connecting: 'reconnecting',
+    uireconnecting: 'reconnecting',
+    reconnected: 'reconnected',
+    uireconnected: 'reconnected',
+    playerjoined: 'playerJoined',
+    playerleft: 'playerLeft',
   };
 
   function cueKey(name) {
@@ -1730,6 +1940,34 @@ export function createAudio(options = {}) {
         tone(voice, { type: 'triangle', from: hz, to: hz, delay: i * 0.1, seconds: 0.3, gain: 0.22, attack: 0.004 });
       });
     },
+    waiting(voice) {
+      // Two soft low notes. The app repeats this every two seconds, so it stays well under confirm.
+      tone(voice, { type: 'sine', from: 220, to: 220, seconds: 0.18, gain: 0.1, attack: 0.012 });
+      tone(voice, { type: 'sine', from: 174.61, to: 174.61, delay: 0.2, seconds: 0.2, gain: 0.085, attack: 0.012 });
+    },
+    reconnecting(voice) {
+      // A short falling note followed by a rising answer.
+      tone(voice, { type: 'triangle', from: 520, to: 392, seconds: 0.14, gain: 0.13, attack: 0.004 });
+      tone(voice, { type: 'triangle', from: 392, to: 587.33, delay: 0.16, seconds: 0.16, gain: 0.13, attack: 0.004 });
+    },
+    reconnected(voice) {
+      // A rising three-note answer to reconnecting.
+      [523.25, 659.25, 783.99].forEach((hz, i) => {
+        tone(voice, { type: 'triangle', from: hz, to: hz, delay: i * 0.07, seconds: 0.16, gain: 0.13, attack: 0.004 });
+      });
+    },
+    playerJoined(voice) {
+      // Short and bright, unlike the three-note join fanfare.
+      [880, 1318.5].forEach((hz, i) => {
+        tone(voice, { type: 'sine', from: hz, to: hz, delay: i * 0.05, seconds: 0.1, gain: 0.16, attack: 0.003 });
+      });
+    },
+    playerLeft(voice) {
+      // The playerJoined notes falling, at a softer level.
+      [1318.5, 880].forEach((hz, i) => {
+        tone(voice, { type: 'sine', from: hz, to: hz, delay: i * 0.05, seconds: 0.1, gain: 0.11, attack: 0.003 });
+      });
+    },
   };
 
   const CUE_SECONDS = {
@@ -1739,6 +1977,11 @@ export function createAudio(options = {}) {
     join: 0.26,
     unlock: 0.58,
     stageClear: 0.8,
+    waiting: 0.42,
+    reconnecting: 0.34,
+    reconnected: 0.34,
+    playerJoined: 0.17,
+    playerLeft: 0.17,
   };
 
   const CUE_PRIORITY = {
@@ -1748,6 +1991,11 @@ export function createAudio(options = {}) {
     join: PRIORITY.high,
     unlock: PRIORITY.critical,
     stageClear: PRIORITY.high,
+    waiting: PRIORITY.low,
+    reconnecting: PRIORITY.medium,
+    reconnected: PRIORITY.high,
+    playerJoined: PRIORITY.high,
+    playerLeft: PRIORITY.medium,
   };
 
   // ---- Mix graph and unlock ----
@@ -1757,33 +2005,40 @@ export function createAudio(options = {}) {
     const ui = ctx.createGain();
     const musicGain = ctx.createGain();
     const duck = ctx.createGain();
+    const sfxDuck = ctx.createGain();
+    const warn = ctx.createGain();
     const compressor = ctx.createDynamicsCompressor();
     const master = ctx.createGain();
 
-    sfx.gain.value = MIX.sfx * settings.sfxVolume;
+    sfx.gain.value = MIX.sfx * settings.sfxVolume * (settings.night ? NIGHT_LIFT_GAIN : 1);
     ui.gain.value = MIX.ui * settings.sfxVolume;
     musicGain.gain.value = MIX.music * settings.musicVolume;
     duck.gain.value = 1;
+    sfxDuck.gain.value = 1;
+    warn.gain.value = MIX.warn * settings.sfxVolume;
     compressor.threshold.value = settings.night ? MIX.night.threshold : MIX.compressor.threshold;
     compressor.knee.value = MIX.compressor.knee;
-    compressor.ratio.value = MIX.compressor.ratio;
+    compressor.ratio.value = settings.night ? MIX.night.ratio : MIX.compressor.ratio;
     compressor.attack.value = MIX.compressor.attack;
     compressor.release.value = MIX.compressor.release;
     master.gain.value = settings.muted ? 0 : settings.night ? MIX.night.master : MIX.master;
 
-    sfx.connect(compressor);
+    sfx.connect(sfxDuck);
+    sfxDuck.connect(compressor);
     ui.connect(compressor);
     musicGain.connect(duck);
     duck.connect(compressor);
+    warn.connect(master);
     compressor.connect(master);
     master.connect(ctx.destination);
 
-    return { sfx, ui, music: musicGain, duck, compressor, master };
+    return { sfx, ui, music: musicGain, duck, sfxDuck, warn, compressor, master };
   }
 
   function disconnectGraph(target) {
     if (!target) return;
-    for (const node of [target.sfx, target.ui, target.music, target.duck, target.compressor, target.master]) {
+    for (const node of [target.sfx, target.ui, target.music, target.duck, target.sfxDuck, target.warn,
+      target.compressor, target.master]) {
       try {
         node?.disconnect();
       } catch {
@@ -1926,12 +2181,15 @@ export function createAudio(options = {}) {
       } else if (lastState) {
         currentListener = listenerOf(lastState);
       }
+      noteTick(state && typeof state === 'object' ? state : lastState, currentTime());
       const list = Array.isArray(events) ? events : [];
+      let resetRound = false;
       for (const event of list) {
         if (event && event.type === 'match_phase'
           && (event.phase === 'intro' || event.phase === 'countdown')) {
           if (event.round === undefined || lastRound === null || event.round !== lastRound) {
             resetForRound();
+            resetRound = true;
             if (event.round !== undefined) lastRound = event.round;
           }
         }
@@ -1947,15 +2205,23 @@ export function createAudio(options = {}) {
           // One bad recipe must not stop the rest of the frame or the game.
         }
       }
-      try {
-        syncFuses(state && typeof state === 'object' ? state : lastState);
-      } catch {
-        // Broken state or fuse specs never break the call.
+      if (resetRound) {
+        const effective = state && typeof state === 'object' ? state : lastState;
+        suppressedFuseKey = fuseKeyOf(effective);
+        lastSyncState = effective;
+        lastSyncTick = effective?.tick;
+        lastFuseKey = fuseKeyOf(effective);
+      } else if (!tickStalled) {
+        try {
+          syncFuses(state && typeof state === 'object' ? state : lastState);
+        } catch {
+          // Broken state or fuse specs never break the call.
+        }
       }
       voices.update();
       if (graph) {
         try {
-          scheduleDuck(realCtx.currentTime);
+          scheduleDucks(realCtx.currentTime);
         } catch {
           // ignore duck errors
         }
@@ -1969,8 +2235,10 @@ export function createAudio(options = {}) {
     if (disposed) return;
     try {
       voices.update();
+      const now = currentTime();
+      if (!fusesStale && lastState) noteTick(lastState, now);
       if (!fusesStale && lastHandleEventsAt !== null
-        && currentTime() - lastHandleEventsAt >= FUSE_IDLE_S) {
+        && now - lastHandleEventsAt >= FUSE_IDLE_S) {
         fusesStale = true;
         voices.setFuses([], buildFuse);
         lastSyncState = lastState;
@@ -1980,7 +2248,7 @@ export function createAudio(options = {}) {
     } catch {
       // ignore
     }
-    if (!fusesStale && lastState && (lastState !== lastSyncState || lastState.tick !== lastSyncTick
+    if (!fusesStale && !tickStalled && lastState && (lastState !== lastSyncState || lastState.tick !== lastSyncTick
       || fuseKeyOf(lastState) !== lastFuseKey)) {
       try {
         syncFuses(lastState);
@@ -1990,7 +2258,7 @@ export function createAudio(options = {}) {
     }
     if (graph) {
       try {
-        scheduleDuck(realCtx.currentTime);
+        scheduleDucks(realCtx.currentTime);
       } catch {
         // ignore
       }
@@ -2012,8 +2280,9 @@ export function createAudio(options = {}) {
     } else {
       settings.sfxVolume = volume;
       if (graph) {
-        graph.sfx.gain.value = MIX.sfx * volume;
+        graph.sfx.gain.value = MIX.sfx * volume * (settings.night ? NIGHT_LIFT_GAIN : 1);
         graph.ui.gain.value = MIX.ui * volume;
+        graph.warn.gain.value = MIX.warn * volume;
       }
     }
     saveSettings(storage, settings);
@@ -2044,7 +2313,12 @@ export function createAudio(options = {}) {
     settings.night = Boolean(on);
     if (!graph) return;
     try {
+      graph.sfx.gain.value = MIX.sfx * settings.sfxVolume * (settings.night ? NIGHT_LIFT_GAIN : 1);
+      graph.ui.gain.value = MIX.ui * settings.sfxVolume;
+      graph.music.gain.value = MIX.music * settings.musicVolume;
+      graph.warn.gain.value = MIX.warn * settings.sfxVolume;
       graph.compressor.threshold.value = settings.night ? MIX.night.threshold : MIX.compressor.threshold;
+      graph.compressor.ratio.value = settings.night ? MIX.night.ratio : MIX.compressor.ratio;
       graph.master.gain.value = settings.muted ? 0 : settings.night ? MIX.night.master : MIX.master;
     } catch {
       // ignore
@@ -2099,7 +2373,13 @@ export function createAudio(options = {}) {
     music = null;
     disconnectGraph(graph);
     graph = null;
-    ducks = [];
+    for (const channel of [musicDuck, sfxDuck]) {
+      channel.items = [];
+      channel.target = 1;
+      channel.release = 0.1;
+    }
+    lastWarnAt.clear();
+    warnVoices.clear();
     lastState = null;
     const ctx = realCtx;
     realCtx = null;

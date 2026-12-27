@@ -144,6 +144,7 @@ test('update silences fuses after 0.25 s without handleEvents, and the next call
   audio.handleEvents([], state);
   for (let i = 0; i < 45; i++) {
     ctx.advance(1 / 30);
+    state.tick += 1;
     audio.handleEvents([], state);
     audio.update();
     assert.equal(audio.getStats().fuseVoices, 1, `frame ${i}`);

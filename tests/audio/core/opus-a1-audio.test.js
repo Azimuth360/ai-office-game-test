@@ -126,7 +126,7 @@ test('the mix graph has the documented buses, compressor and master', async () =
   assert.equal(compressor.release.value, MIX.compressor.release);
 
   const gains = gainsOf(ctx);
-  assert.equal(gains.length, 5);
+  assert.equal(gains.length, 7);
   const master = gains.at(-1);
   assert.equal(master.gain.value, 1);
   assert.ok(master.outputs.has(ctx.destination));
@@ -135,7 +135,8 @@ test('the mix graph has the documented buses, compressor and master', async () =
   assert.equal(gains[2].gain.value, MIX.music * 0.7);
   assert.equal(gains[3].gain.value, 1, 'duck gain starts open');
   assert.ok(gains[2].outputs.has(gains[3]) && gains[3].outputs.has(compressor));
-  assert.ok(gains[0].outputs.has(compressor) && gains[1].outputs.has(compressor));
+  assert.ok(gains[0].outputs.has(gains[4]) && gains[4].outputs.has(compressor)
+    && gains[1].outputs.has(compressor));
 
   audio.setVolume('sfx', 0.5);
   assert.ok(Math.abs(gains[0].gain.value - MIX.sfx * 0.5) < 1e-12);
@@ -217,7 +218,7 @@ test('spatial maths follows the listener, pan and distance, with the warning flo
 
   const far = { x: SPACE.far, y: 0, z: 0 };
   audio.handleEvents([{ type: 'bridge_collapsed', tick: 2, solidId: 1, pos: far, byId: 0 }], state);
-  let input = gainsOf(ctx)[5];
+  let input = gainsOf(ctx)[7];
   assert.equal(input.gain.value, SPACE.floor);
   ctx.advance(2);
   audio.update();
@@ -235,7 +236,7 @@ test('spatial maths follows the listener, pan and distance, with the warning flo
   audio.update();
 
   audio.handleEvents([{ type: 'footstep', tick: 4, playerId: 0, pos: far }], state);
-  input = gainsOf(ctx)[5];
+  input = gainsOf(ctx)[7];
   assert.ok(Math.abs(input.gain.value - SPACE.farGain) < 1e-12);
   ctx.advance(1);
   audio.update();
