@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 import { MAX_PLAYERS, MAX_SLOTS } from '../../src/contracts/constants.js';
 import { validateEvent } from '../../src/contracts/events.js';
 import {
-  createInputFrame, createMatchRules, createSlots, hashState, validate,
+  createInputFrame, createMatchRules, createProfile, createSlots, hashState, validate,
 } from '../../src/contracts/types.js';
 import { createMatch } from '../../src/modes/index.js';
+import { PROFILE_STORAGE_KEY } from '../../src/modes/profile.js';
 import { createSim } from '../../src/sim/index.js';
 import { createBot } from '../../src/ai/index.js';
 import { getArena, listArenas } from '../../src/arenas/index.js';
 import { createLocalTransport } from '../../src/net/index.js';
 import { createBattleHarness, realFactories, TICK_MS } from './j2-helpers.js';
-import { makeLobby } from '../ui/helpers/fixtures.js';
+import { makeLobby, memoryStorage } from '../ui/helpers/fixtures.js';
 
 const MATCH_DEPS = { createSim, createBot, getArena };
 const ARENA_IDS = ['mossgear', 'tidelock', 'cinderkettle'];
@@ -262,8 +263,12 @@ test('bot fill switched off in the setup panel leaves two people playing with no
 test('every finished arena can be chosen through the setup panel and loads into the match', () => {
   const arenas = listArenas();
   assert.ok(arenas.length >= 2, 'there are arenas to choose');
+  // Some arenas are campaign rewards, so this player has earned them all.
+  const saved = JSON.stringify(createProfile({ unlocked: arenas.map((id) => `arena:${id}`) }));
   for (const arenaId of arenas) {
-    const app = createBattleHarness({ devices: ['pad:0'] });
+    const app = createBattleHarness({
+      devices: ['pad:0'], profileStorage: memoryStorage({ [PROFILE_STORAGE_KEY]: saved }),
+    });
     goToLobby(app, 'pad:0');
     joinDevice(app, 'pad:0');
     readySeat(app, 'pad:0', 0);

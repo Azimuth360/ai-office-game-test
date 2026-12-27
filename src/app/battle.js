@@ -193,13 +193,12 @@ export function createBattle(options = {}) {
   const profileStore = createProfileStore(profileStorage, { campaigns: campaignRegistry });
 
   /**
-   * Returns the reward keys locked right now, or [] when no profile storage was injected
-   * (an ephemeral harness without a saved profile keeps every arena and preset open).
+   * Returns the reward keys locked right now. Without storage the profile lives for this
+   * page only, and its rewards are locked and earned like any other.
    *
    * @returns {string[]} locked reward keys for the current profile
    */
   function currentLocked() {
-    if (!profileStorage) return [];
     return lockedKeys(campaignRegistry, profileStore.getProfile());
   }
 

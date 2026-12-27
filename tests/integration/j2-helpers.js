@@ -205,6 +205,7 @@ export function createBattleHarness(options = {}) {
     lobby: options.lobby,
     bomb: options.bomb,
     getTimeScale: options.getTimeScale,
+    profileStorage: options.profileStorage ?? null,
   });
 
   /**

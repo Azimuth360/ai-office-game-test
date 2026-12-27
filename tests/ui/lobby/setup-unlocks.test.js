@@ -7,6 +7,7 @@ import { createProfile, validate } from '../../../src/contracts/types.js';
 import { lockedKeys } from '../../../src/app/campaign.js';
 import { campaignRegistry } from '../../../src/campaigns/index.js';
 import { listArenas } from '../../../src/arenas/index.js';
+import { styleText } from '../../../src/ui/styles.js';
 import {
   itemByLabel, itemValue, makeLobby, validateCommands, visibleText,
 } from '../helpers/fixtures.js';
@@ -232,4 +233,10 @@ test('campaign setup keeps the Chaos row with the stage chaos hint', () => {
   assert.equal(itemByLabel(root, 'Arena'), null);
   assert.equal(itemByLabel(root, 'Preset'), null);
   app.close();
+});
+
+test('setup rows never shrink, so a hint is not cut off by the next row', () => {
+  const rule = /\.ui-setup \.ui-item \{([^}]*)\}/.exec(styleText());
+  assert.ok(rule, 'setup rows have their own rule');
+  assert.match(rule[1], /flex-shrink:\s*0;/);
 });

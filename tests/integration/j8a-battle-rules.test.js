@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createBattle } from '../../src/app/battle.js';
+import { readStorage } from '../../src/app/browser.js';
 import { comingSoonStages, lockedKeys } from '../../src/app/campaign.js';
 import { playReplay } from '../../src/app/replay.js';
 import { campaignRegistry } from '../../src/campaigns/index.js';
@@ -532,6 +533,30 @@ test('clearing demo-1 unlocks Wickwell at once and in a new createBattle on the 
   next.startFromLobby();
   assert.equal(next.battle.getConfig().arenaId, 'wickwell');
   next.battle.dispose();
+});
+
+test('a browser that blocks storage keeps rewards locked until they are earned on this page', () => {
+  const blockedWindow = { get localStorage() { throw new Error('blocked'); } };
+  const profileStorage = readStorage(blockedWindow);
+  assert.equal(profileStorage, null);
+  const locked = ['arena:wickwell', 'preset:megaOnly', 'preset:barrelParty'];
+  const battleApp = createHarness({
+    lobby: battleLobby({ arenaId: 'wickwell' }, { preset: 'megaOnly' }), profileStorage,
+  });
+  assert.deepEqual(battleApp.getModel().locked, locked);
+  assert.equal(battleApp.battle.getLobby().arenaId, listArenas()[0]);
+  assert.equal(battleApp.battle.getLobby().rules.preset, 'none');
+  battleApp.battle.dispose();
+
+  const control = createFakeMatchFactory();
+  const app = createHarness({
+    lobby: campaignLobby('demolition-rush', 0), factories: control.factory, profileStorage,
+  });
+  app.startFromLobby();
+  control.matches.at(-1).arm({ cleared: true, winnerTeam: 0, ticks: 100 });
+  app.advance(1);
+  assert.deepEqual(app.getModel().locked, locked.slice(1), 'clearing demo-1 opens Wickwell');
+  app.battle.dispose();
 });
 
 test('a real campaign stage keeps the chaos of the stage instead of the lobby', () => {

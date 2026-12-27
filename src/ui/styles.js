@@ -268,6 +268,19 @@ export function styleText() {
   font-weight: 700;
 }
 
+/* The setup list scrolls instead of squeezing its rows: a squeezed row cuts its hint off. */
+.ui-setup .ui-item {
+  flex-shrink: 0;
+  row-gap: 0;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.ui-setup .ui-item__hint {
+  padding-bottom: 4px;
+  color: var(--fr-text-muted);
+}
+
 .ui-seat-line {
   width: min(92vw, 46rem);
   display: flex;
