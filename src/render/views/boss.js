@@ -10,6 +10,7 @@ import { createTelegraphSet, TELEGRAPH_RADII } from '../../art/bosses/telegraphs
 import { clamp01, num } from '../../art/bosses/kit.js';
 import { unit, viewResources } from './common.js';
 
+const SPIN_TICKS = 60; // how long the spin attack lasts in every BossDef
 const BOSS_IDS = Object.freeze(['overwick', 'kilnmaw', 'grandwick']);
 const PHASES = Object.freeze(['sleep', 'hunt', 'telegraph', 'attack', 'exposed', 'down']);
 const ATTACKS = Object.freeze(['slam', 'waxSpit', 'spin']);
@@ -315,7 +316,8 @@ export function createBossView(ctx) {
         if (still) {
           ry = 0;
         } else {
-          ry = 0.85 + 0.9 * hit;
+          // On from the telegraph to one whole turn, so he faces forward again when the hunt goes on.
+          ry = 0.85 + (Math.PI * 2 - 0.85) * clamp01(phaseTicks / SPIN_TICKS);
           rz = -0.07 - 0.03 * hit;
           sx = 1 + 0.04 * hit;
           sz = 1 + 0.04 * hit;
@@ -384,7 +386,7 @@ export function createBossView(ctx) {
       }
       const tx = coord(target.x, pos.x);
       const tz = coord(target.z, pos.z);
-      entry.group.position.set(tx, pos.y + TELEGRAPH_LIFT, tz);
+      entry.group.position.set(tx, coord(target.y, pos.y) + TELEGRAPH_LIFT, tz);
     } else {
       entry.group.position.set(pos.x, pos.y + TELEGRAPH_LIFT, pos.z);
     }
@@ -394,7 +396,9 @@ export function createBossView(ctx) {
     const target = boss.targetPos;
     const centerX = attack === 'waxSpit' ? coord(target?.x, pos.x) : pos.x;
     const centerZ = attack === 'waxSpit' ? coord(target?.z, pos.z) : pos.z;
-    const groundKey = `${attack}|${centerX}|${centerZ}|${pos.y}`;
+    // Wax hurts round the height of its target, which may stand on another floor than the boss.
+    const floorY = attack === 'waxSpit' ? coord(target?.y, pos.y) : pos.y;
+    const groundKey = `${attack}|${centerX}|${centerZ}|${floorY}`;
     if (groundKey !== telegraphGroundKey) {
       telegraphGroundKey = groundKey;
       if (typeof telegraphs.setGround === 'function') {
@@ -403,7 +407,7 @@ export function createBossView(ctx) {
           state,
           centerX,
           centerZ,
-          bossY: pos.y,
+          bossY: floorY,
         });
       }
     }

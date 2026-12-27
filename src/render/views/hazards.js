@@ -23,6 +23,7 @@ const DROP_MARKER_Y = 0.03;
 const DROP_MARKER_DISC_RADIUS = 0.45;
 const DROP_MARKER_OUTER_RADIUS = 1.6;
 const DROP_MARKER_RIM_INNER = 0.36;
+const DROP_MARKER_BELT_REACH = 0.05; // a belt lies this close to the floor that it runs on
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
 
@@ -63,6 +64,7 @@ export function createHazardsView(ctx) {
   let dropMarkerSerial = 0;
   let seenDropEvents = new WeakSet();
   let lastMarkerTick = null;
+  let belts = []; // conveyor boxes of the loaded arena: they are drawn above the floor and would hide a marker
 
   const dummy = new THREE.Object3D();
   const scratchQuat = new THREE.Quaternion();
@@ -98,6 +100,7 @@ export function createHazardsView(ctx) {
     dropMarkerSerial = 0;
     seenDropEvents = new WeakSet();
     lastMarkerTick = null;
+    belts = [];
     tideLineGeometries = new Map();
   }
 
@@ -180,6 +183,18 @@ export function createHazardsView(ctx) {
     }
   }
 
+  /** The floor under a marker, or the top of a belt that would cover a part of it. */
+  function markerFloor(x, y, z) {
+    let top = y;
+    for (const { min, max } of belts) {
+      if (Math.abs(min.y - y) > DROP_MARKER_BELT_REACH) continue;
+      const dx = Math.max(min.x - x, 0, x - max.x);
+      const dz = Math.max(min.z - z, 0, z - max.z);
+      if (Math.hypot(dx, dz) < DROP_MARKER_OUTER_RADIUS) top = Math.max(top, max.y);
+    }
+    return top;
+  }
+
   function addDropMarker(event, rawTick) {
     const pos = event?.pos && typeof event.pos === 'object' ? event.pos : null;
     const x = Number.isFinite(pos?.x) ? pos.x : 0;
@@ -199,7 +214,7 @@ export function createHazardsView(ctx) {
     record.active = true;
     record.seq = dropMarkerSerial;
     record.x = x;
-    record.y = y;
+    record.y = markerFloor(x, y, z);
     record.z = z;
     record.ticks = ticks;
     record.startTick = startTick;
@@ -216,6 +231,8 @@ export function createHazardsView(ctx) {
       if (!event || event.type !== 'drop_warned') continue;
       if (seenDropEvents.has(event)) continue;
       seenDropEvents.add(event);
+      // The last event of a round can come in the first frame of the next one. Its marker would stay for minutes.
+      if (event.tick > rawTick) continue;
       addDropMarker(event, rawTick);
     }
     dropMarkerBatch.count = 0;
@@ -419,6 +436,7 @@ export function createHazardsView(ctx) {
     buildDropMarkerPool();
 
     const hazards = listOf(arena.hazards);
+    belts = hazards.filter((hazard) => hazard?.kind === 'conveyor' && hazard.min && hazard.max);
     for (let i = 0; i < hazards.length; i++) buildHazard(hazards[i], i);
     attachStage();
   }
