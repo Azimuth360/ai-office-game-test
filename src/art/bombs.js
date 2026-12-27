@@ -2,7 +2,7 @@
 // the glow pulse curve. Geometry is built at the real contract radius so a body
 // at scale 1 is exactly as big as the simulation says it is.
 import * as THREE from 'three';
-import { BOMB, BOMB_MINI } from '../contracts/constants.js';
+import { BOMB, BOMB_MINI, TICK_RATE } from '../contracts/constants.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
@@ -69,20 +69,40 @@ export function fuseHeat(variant, tier, fuseTicks) {
   return clamp01(1 - left / full);
 }
 
+// Shared per-size glow coefficients: `base` pulses per second at heat 0 and
+// `k` is the heat-squared rate gain.
+const GLOW_TUNING = Object.freeze([
+  Object.freeze({ base: 1.5, k: 4.5 }),
+  Object.freeze({ base: 1.42, k: 5.25 }),
+  Object.freeze({ base: 1.34, k: 6 }),
+  Object.freeze({ base: 1.26, k: 6.75 }),
+]);
+
+/**
+ * Glow curve coefficients for a bomb size, shared by glowRate and bombGlow.
+ * @returns {{ base: number, k: number }}
+ */
+export function glowTuning(variant, tier) {
+  return GLOW_TUNING[bombSizeIndex(variant, tier)];
+}
+
 /** Glow pulses per second. It rises with heat, so the last part of the fuse flickers fastest. */
 export function glowRate(variant, tier, heat) {
-  const index = bombSizeIndex(variant, tier);
+  const { base, k } = glowTuning(variant, tier);
   const h = clamp01(heat);
-  const base = 1.5 - index * 0.08;
-  return base + h * h * (4.5 + index * 0.75);
+  return base + h * h * k;
 }
 
 /** 0..1 glow value at a point on the fuse. */
 export function bombGlow(variant, tier, fuseTicks, timeMs) {
   const heat = fuseHeat(variant, tier, fuseTicks);
-  const rate = glowRate(variant, tier, heat);
+  const { base, k } = glowTuning(variant, tier);
+  const fullSeconds = fullFuseTicks(variant) / TICK_RATE;
   const t = Number.isFinite(timeMs) ? timeMs : 0;
-  return 0.5 + 0.5 * Math.sin((t / 1000) * rate * Math.PI * 2);
+  // Integrate base + k * heat^2 over time: the constant-rate part plus the
+  // fuse-only rise. Neither term suffers from phase jumps when the fuse changes.
+  const turns = base * (t / 1000) + (k * fullSeconds * heat * heat * heat) / 3;
+  return 0.5 + 0.5 * Math.sin(turns * Math.PI * 2);
 }
 
 /** Small deterministic merge of translated/rotated non-indexed geometries. */

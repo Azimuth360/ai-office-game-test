@@ -38,6 +38,7 @@ test('hitstop is 0 for 50 ms of real dtMs on player_ko or a Tier 3 blast, then b
 test('hitstop does not stack, and 200 ms of immunity follows it', () => {
   const hitstop = createHitstop();
   hitstop.handleEvents([makeBlast({ tier: 3 })]);
+  hitstop.update(0);
   hitstop.update(10);
   assert.equal(hitstop.getTimeScale(), 0);
   hitstop.handleEvents([makeBlast({ tier: 3 })]);

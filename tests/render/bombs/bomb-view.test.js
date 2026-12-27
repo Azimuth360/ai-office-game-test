@@ -204,12 +204,18 @@ test('48 mixed bombs cost at most 30 draw calls and never mutate prev or curr', 
   assert.equal(bodyMesh(view.root, 'mini').count, 12);
   assert.equal(bodyMesh(view.root, 'tier3').count, 12);
 
-  // Remote bombs carry a visible pooled point light.
-  let lit = 0;
+  // Remote bombs are marked by the small bright light part, never a scene light.
+  const remoteBombs = bombs.filter((bomb) => bomb.remote === true).length;
+  let lights = 0;
+  let lightInstances = 0;
   view.root.traverse((node) => {
-    if (node.isPointLight && node.visible && node.intensity > 0) lit += 1;
+    if (node.isLight) lights += 1;
+    if (node.isInstancedMesh && node.userData.part === 'light' && node.visible) {
+      lightInstances += node.count;
+    }
   });
-  assert.ok(lit > 0, 'remote bombs carry a light');
+  assert.equal(lights, 0, 'the bomb view has no lights');
+  assert.equal(lightInstances, remoteBombs, 'each remote bomb shows its light part');
 
   for (let frame = 0; frame < 5; frame++) {
     view.update({ prev, curr, alpha: frame / 5, events: [], dtMs: 16, zoom: 0.5, pixelsPerMetreAt: () => 20 });

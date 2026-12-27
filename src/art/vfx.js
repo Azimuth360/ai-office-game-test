@@ -292,6 +292,15 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
       track.x = x; track.y = y; track.z = z;
       return;
     }
+    // Chain ids restart every round without a load(). Link 1 always begins a
+    // fresh chain, and a lower index means the old higher-index track belongs
+    // to a previous round; restart there without connecting the two rounds.
+    if (chainIndex === 1 || chainIndex < track.chainIndex) {
+      track.chainId = chainId;
+      track.chainIndex = chainIndex;
+      track.x = x; track.y = y; track.z = z;
+      return;
+    }
     if (chainIndex > track.chainIndex) {
       const slot = tethers[tetherCursor];
       tetherCursor = (tetherCursor + 1) % VFX_POOLS.tethers;

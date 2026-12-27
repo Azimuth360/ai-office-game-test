@@ -14,7 +14,6 @@ import { listOf, unit, viewResources } from './common.js';
 
 /** Maximum live bombs in a match, used as the InstancedMesh capacity. */
 export const BOMB_INSTANCE_CAPACITY = 48;
-const MAX_REMOTE_LIGHTS = 4;
 
 /**
  * Physical radius of a BombState, honouring both variant and tier.
@@ -86,18 +85,6 @@ export function createBombsView(ctx) {
     kits.set(look.key, { look, entries });
   }
 
-  const lightsGroup = new THREE.Group();
-  lightsGroup.name = 'bombRemoteLights';
-  root.add(lightsGroup);
-  const remoteLights = [];
-  for (let i = 0; i < MAX_REMOTE_LIGHTS; i++) {
-    const light = new THREE.PointLight('#FFE8B0', 0, 3, 2);
-    light.name = `bombRemoteLight:${i}`;
-    light.visible = false;
-    lightsGroup.add(light);
-    remoteLights.push(light);
-  }
-
   // Reused record for the danger ring under each bomb.
   const dangerRecord = {
     x: 0, y: 0, z: 0, radius: 0, variant: 'standard', tier: 1,
@@ -158,11 +145,6 @@ export function createBombsView(ctx) {
       if (mesh.count !== 0) mesh.count = 0;
       if (mesh.visible) mesh.visible = false;
     }
-    for (let i = 0; i < remoteLights.length; i++) {
-      const light = remoteLights[i];
-      light.intensity = 0;
-      light.visible = false;
-    }
   }
 
   function load(arena, _theme) {
@@ -193,7 +175,6 @@ export function createBombsView(ctx) {
     resetTransforms();
 
     shadowIdsCurr.length = 0;
-    let lightIndex = 0;
     let activeBombs = 0;
     rings.begin();
 
@@ -244,13 +225,6 @@ export function createBombsView(ctx) {
         mesh.visible = true;
       }
 
-      if (bomb.remote === true && lightIndex < remoteLights.length) {
-        const light = remoteLights[lightIndex++];
-        light.position.set(x, y + radius * 1.15, z);
-        light.intensity = 0.9;
-        light.visible = true;
-      }
-
       if (shadows?.project) {
         shadowIdsCurr.push(bomb.id);
         shadows.project(`bomb:${bomb.id}`, { x, y, z }, radius, { source: 'bomb', fromY: y });
@@ -291,11 +265,6 @@ export function createBombsView(ctx) {
       const mesh = allMeshes[i];
       if (mesh.count > 0) mesh.instanceMatrix.needsUpdate = true;
     }
-    for (let i = lightIndex; i < remoteLights.length; i++) {
-      const light = remoteLights[i];
-      light.intensity = 0;
-      light.visible = false;
-    }
 
     lastRingCount = rings.count;
     res.setPooled?.('bombs', activeBombs);
@@ -312,6 +281,7 @@ export function createBombsView(ctx) {
     hideProjectedShadows();
     resetTransforms();
     rings.dispose();
+    for (let i = 0; i < allMeshes.length; i++) allMeshes[i].dispose();
     if (root.parent) root.parent.remove(root);
     root.clear();
     for (const kit of kits.values()) {
@@ -322,7 +292,6 @@ export function createBombsView(ctx) {
     }
     kits.clear();
     allMeshes.length = 0;
-    remoteLights.length = 0;
     res.setPooled?.('bombs', 0);
     res.setPooled?.('bombRings', 0);
   }
