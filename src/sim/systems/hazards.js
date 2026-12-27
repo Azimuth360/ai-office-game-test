@@ -4,6 +4,7 @@ import { BOMB, BOMB_MINI, DEBRIS, DT } from '../../contracts/constants.js';
 import { len2, norm2 } from '../../contracts/dmath.js';
 import * as effective from '../effective.js';
 import * as ko from '../ko.js';
+import { hazardScale } from './boss.js';
 import * as hold from './hold.js';
 
 const EPSILON = 1e-9;
@@ -91,12 +92,13 @@ function addBelt(body, target, grip, dir, power) {
  * Adds the airborne gust force to a body's velocity.
  * @param {object} body
  * @param {object} hazard
+ * @param {number} power
  * @returns {void}
  */
-function addAirGust(body, hazard) {
+function addAirGust(body, hazard, power) {
   const dir = hazard.dir;
   const along = body.vel.x * dir.x + body.vel.y * dir.y + body.vel.z * dir.z;
-  const add = Math.min(GUST_AIR_MAX_ADD, Math.max(0, hazard.power - along));
+  const add = Math.min(GUST_AIR_MAX_ADD, Math.max(0, power - along));
   body.vel.x += dir.x * add;
   body.vel.y += dir.y * add;
   body.vel.z += dir.z * add;
@@ -156,36 +158,38 @@ function applyHazard(ctx, hazard) {
   const horizontalDir = norm2(hazard.dir.x, hazard.dir.z);
 
   if (hazard.kind === 'conveyor' || hazard.kind === 'tide') {
+    const power = hazard.kind === 'conveyor' ? hazard.power * hazardScale(ctx, hazard) : hazard.power;
     for (const player of players) {
       if (!player.grounded || !feetInBox(hazard, player.pos.x, player.pos.y, player.pos.z)) continue;
       const target = walkingTarget(ctx, player);
       const grip = (target.moving ? effective.acceleration(ctx, player) : effective.traction(ctx, player)) * DT;
-      addBelt(player, target, grip, horizontalDir, hazard.power);
+      addBelt(player, target, grip, horizontalDir, power);
     }
     for (const bomb of bombs) {
       if (bomb.phase === 'carried' || !bombGrounded(bomb) || hold.isKicked(ctx, bomb)) continue;
       const feet = bomb.pos.y - bombRadius(bomb);
       if (!feetInBox(hazard, bomb.pos.x, feet, bomb.pos.z)) continue;
-      addBelt(bomb, { x: 0, z: 0 }, effective.traction(ctx, bomb) * DT, horizontalDir, hazard.power);
+      addBelt(bomb, { x: 0, z: 0 }, effective.traction(ctx, bomb) * DT, horizontalDir, power);
     }
     for (const piece of debris) {
       if (!piece.grounded) continue;
       const feet = piece.pos.y - DEBRIS.radius;
       if (!feetInBox(hazard, piece.pos.x, feet, piece.pos.z)) continue;
-      addBelt(piece, { x: 0, z: 0 }, effective.traction(ctx, piece) * DT, horizontalDir, hazard.power);
+      addBelt(piece, { x: 0, z: 0 }, effective.traction(ctx, piece) * DT, horizontalDir, power);
     }
     return;
   }
 
   if (hazard.kind === 'gust') {
+    const power = hazard.power * hazardScale(ctx, hazard);
     for (const player of players) {
       if (!feetInBox(hazard, player.pos.x, player.pos.y, player.pos.z)) continue;
       if (player.grounded) {
         const target = walkingTarget(ctx, player);
         const grip = (target.moving ? effective.acceleration(ctx, player) : effective.traction(ctx, player)) * DT;
-        addBelt(player, target, grip, horizontalDir, hazard.power);
+        addBelt(player, target, grip, horizontalDir, power);
       } else {
-        addAirGust(player, hazard);
+        addAirGust(player, hazard, power);
       }
     }
     for (const bomb of bombs) {
@@ -193,18 +197,18 @@ function applyHazard(ctx, hazard) {
       const feet = bomb.pos.y - bombRadius(bomb);
       if (!feetInBox(hazard, bomb.pos.x, feet, bomb.pos.z)) continue;
       if (bombGrounded(bomb)) {
-        addBelt(bomb, { x: 0, z: 0 }, effective.traction(ctx, bomb) * DT, horizontalDir, hazard.power);
+        addBelt(bomb, { x: 0, z: 0 }, effective.traction(ctx, bomb) * DT, horizontalDir, power);
       } else {
-        addAirGust(bomb, hazard);
+        addAirGust(bomb, hazard, power);
       }
     }
     for (const piece of debris) {
       const feet = piece.pos.y - DEBRIS.radius;
       if (!feetInBox(hazard, piece.pos.x, feet, piece.pos.z)) continue;
       if (piece.grounded) {
-        addBelt(piece, { x: 0, z: 0 }, effective.traction(ctx, piece) * DT, horizontalDir, hazard.power);
+        addBelt(piece, { x: 0, z: 0 }, effective.traction(ctx, piece) * DT, horizontalDir, power);
       } else {
-        addAirGust(piece, hazard);
+        addAirGust(piece, hazard, power);
       }
     }
     return;

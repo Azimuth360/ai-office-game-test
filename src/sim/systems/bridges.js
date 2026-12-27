@@ -49,6 +49,63 @@ function solidDef(ctx, id) {
 const isDeck = (def) => def.destructible && (def.kind === 'bridge' || def.kind === 'crumble');
 
 /**
+ * Warns one deck, using the shared memory and events of blast hits.
+ * @param {object} ctx
+ * @param {object} solid
+ * @param {object} def
+ * @param {number} ticks
+ * @param {number|null} byId
+ * @param {object} aux
+ * @returns {boolean}
+ */
+function warnSolid(ctx, solid, def, ticks, byId, aux) {
+  if (!(ticks > 0)) return false;
+  if (solid.stage !== 'intact' && solid.stage !== 'cracked' && solid.stage !== 'warning') return false;
+  const record = aux.warnings.find((entry) => entry.solidId === solid.id) ?? null;
+  if (solid.stage === 'warning' && record === null) return false; // the ring owns this warning
+  const centre = boxCentre(def);
+  if (solid.stage !== 'warning') {
+    solid.stage = 'warning';
+    solid.status = 'warning';
+    solid.ticks = ticks;
+    if (record === null) aux.warnings.push({ solidId: solid.id, byId });
+    else record.byId = byId;
+    ctx.emit('bridge_warned', { solidId: solid.id, pos: centre, ticks });
+    ctx.emit('solid_changed', { solidId: solid.id, status: 'warning' });
+    return true;
+  }
+  const previous = solid.ticks;
+  const next = Math.min(previous, ticks);
+  solid.stage = 'warning';
+  solid.status = 'warning';
+  solid.ticks = next;
+  if (next < previous) {
+    record.byId = byId;
+    ctx.emit('bridge_warned', { solidId: solid.id, pos: centre, ticks: next });
+    ctx.emit('solid_changed', { solidId: solid.id, status: 'warning' });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Starts or shortens a warning on one deck, with the same memory, events, collapse and restore as hit.
+ * @param {object} ctx
+ * @param {number} solidId
+ * @param {number} ticks
+ * @param {number|null} byId
+ * @returns {boolean} true when a warning was started or shortened
+ */
+export function warnDeck(ctx, solidId, ticks, byId) {
+  const solid = ctx.state.solids.find((candidate) => candidate.id === solidId) ?? null;
+  if (!solid) return false;
+  const def = solidDef(ctx, solidId);
+  if (!def || !isDeck(def)) return false;
+  const aux = auxOf(ctx);
+  return warnSolid(ctx, solid, def, ticks, byId ?? null, aux);
+}
+
+/**
  * Phase 9: warns destructible decks reached by a blast, or shortens one of this module's warnings.
  * @param {object} ctx
  * @param {object} blast
@@ -65,33 +122,10 @@ export function hit(ctx, blast) {
   for (const solid of ctx.state.solids) {
     const def = solidDef(ctx, solid.id);
     if (!def || !isDeck(def)) continue;
-    if (solid.stage !== 'intact' && solid.stage !== 'cracked' && solid.stage !== 'warning') continue;
-    const record = aux.warnings.find((entry) => entry.solidId === solid.id) ?? null;
-    if (solid.stage === 'warning' && record === null) continue; // the ring owns this warning
     const point = nearestPoint(def, blast.pos);
     if (distance3(blast.pos, point) > blast.radius) continue;
     if (isOccluded(ctx.arena, ctx.state, blast.pos, point)) continue;
-    const centre = boxCentre(def);
-    if (solid.stage !== 'warning') {
-      solid.stage = 'warning';
-      solid.status = 'warning';
-      solid.ticks = ticks;
-      if (record === null) aux.warnings.push({ solidId: solid.id, byId });
-      else record.byId = byId;
-      ctx.emit('bridge_warned', { solidId: solid.id, pos: centre, ticks });
-      ctx.emit('solid_changed', { solidId: solid.id, status: 'warning' });
-      continue;
-    }
-    const previous = solid.ticks;
-    const next = Math.min(previous, ticks);
-    solid.stage = 'warning';
-    solid.status = 'warning';
-    solid.ticks = next;
-    if (next < previous) {
-      record.byId = byId;
-      ctx.emit('bridge_warned', { solidId: solid.id, pos: centre, ticks: next });
-      ctx.emit('solid_changed', { solidId: solid.id, status: 'warning' });
-    }
+    warnSolid(ctx, solid, def, ticks, byId, aux);
   }
 }
 
