@@ -6,6 +6,7 @@ import { createFixedLoop } from './boot/loop.js';
 import { createGrayboxSim } from './boot/graybox-sim.js';
 import { createGrayboxView } from './boot/graybox-view.js';
 import { createKeyboard } from './boot/keyboard.js';
+import { createPressBuffer } from './boot/press-buffer.js';
 
 /** Shows a human-readable failure in the page's error box. */
 function showError(error) {
@@ -29,12 +30,13 @@ function start() {
     arena: GRAYBOX_ARENA,
     slots: createSlots(['human', 'off', 'off', 'off']),
     rules: createMatchRules({ chaos: 0, startHearts: 3 }),
-    bossHp: 0,
+    boss: null,
   };
 
   const sim = assertImplements('Sim', createGrayboxSim(config));
   const renderer = assertImplements('Renderer', createGrayboxView({ canvas }));
   const input = assertImplements('InputSource', createKeyboard({ target: window }));
+  const pressBuffer = assertImplements('PressBuffer', createPressBuffer());
 
   renderer.loadArena(config.arena);
   renderer.setReducedMotion(
@@ -51,18 +53,19 @@ function start() {
   }
   resize();
   window.addEventListener('resize', resize);
+  window.addEventListener('blur', () => pressBuffer.reset());
 
   let prev = sim.snapshot();
   let curr = sim.snapshot();
   let frameEvents = [];
 
-  // Main-loop order from the blueprint: sample once per tick, step, relay consumed
-  // presses, snapshot and collect events, then render once per animation frame.
+  // Main-loop order from the blueprint: sample, apply the press buffer, step,
+  // consume used presses, snapshot and collect events, then render once per frame.
   const loop = createFixedLoop({
     step() {
-      const inputs = input.sample();
+      const inputs = pressBuffer.apply(input.sample());
       const events = sim.step(inputs);
-      input.handleEvents(events);
+      pressBuffer.consume(events);
       prev = curr;
       curr = sim.snapshot();
       frameEvents.push(...events);

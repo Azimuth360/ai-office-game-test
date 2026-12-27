@@ -5,6 +5,7 @@ import { BLAST, BOMB, BUTTON, DT, PLAYER } from '../contracts/constants.js';
 import {
   createInitialState, groundHeightAt, hashState, isOccluded, isSolidGone,
 } from '../contracts/types.js';
+import { shockwaveRadiusFor } from '../contracts/battle-rules.js';
 import { makeEvent } from '../contracts/events.js';
 
 /** @param {{x:number,y:number,z:number}} v @returns {{x:number,y:number,z:number}} */
@@ -210,6 +211,7 @@ export function createGrayboxSim(config) {
     const bombsAtStart = new Set(state.bombs.map((b) => b.id));
 
     for (const player of state.players) {
+      if (!player.active) continue;
       if (player.invulnTicks > 0) player.invulnTicks -= 1;
       if (player.stunTicks > 0) player.stunTicks -= 1;
     }
@@ -228,7 +230,7 @@ export function createGrayboxSim(config) {
         if (owned < player.stats.bombs) {
           const id = state.nextId++;
           const bomb = {
-            id, ownerId: player.id, tier: 1, phase: 'resting',
+            id, ownerId: player.id, tier: 1, variant: 'standard', phase: 'resting',
             pos: { x: player.pos.x, y: player.pos.y + BOMB.radius[0], z: player.pos.z },
             vel: { x: 0, y: 0, z: 0 },
             fuseTicks: BOMB.fuseTicks, blastRadius: BOMB.blastRadius[0],
@@ -237,6 +239,7 @@ export function createGrayboxSim(config) {
           state.bombs.push(bomb);
           events.push(makeEvent('bomb_placed', tick, {
             bombId: id, ownerId: player.id, pos: copyVec(bomb.pos), tier: bomb.tier,
+            variant: bomb.variant,
           }));
         }
       }
@@ -258,13 +261,16 @@ export function createGrayboxSim(config) {
       const chainId = state.nextId++;
       const blastId = state.nextId++;
       const blast = {
-        id: blastId, ownerId: bomb.ownerId, tier: bomb.tier,
-        pos: copyVec(bomb.pos), radius: bomb.blastRadius, age: 0, chainId,
+        id: blastId, ownerId: bomb.ownerId, tier: bomb.tier, variant: bomb.variant,
+        pos: copyVec(bomb.pos), radius: bomb.blastRadius,
+        shockwaveRadius: shockwaveRadiusFor(bomb.variant, bomb.tier, bomb.blastRadius),
+        age: 0, chainId,
       };
       state.blasts.push(blast);
       events.push(makeEvent('blast', tick, {
-        blastId, bombId: bomb.id, ownerId: bomb.ownerId, pos: copyVec(bomb.pos),
-        radius: blast.radius, tier: bomb.tier, chainId, chainIndex: 1, multiplier: 1,
+        blastId, bombId: bomb.id, propId: null, ownerId: bomb.ownerId, pos: copyVec(bomb.pos),
+        radius: blast.radius, shockwaveRadius: blast.shockwaveRadius,
+        tier: bomb.tier, variant: bomb.variant, chainId, chainIndex: 1, multiplier: 1,
       }));
       resolveBlast(blast, bomb, tick, events);
     }

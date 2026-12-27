@@ -13,6 +13,7 @@ import { assertImplements } from '../../src/contracts/interfaces.js';
 import { createGrayboxSim } from '../../src/boot/graybox-sim.js';
 import { createGrayboxView } from '../../src/boot/graybox-view.js';
 import { createKeyboard } from '../../src/boot/keyboard.js';
+import { createPressBuffer } from '../../src/boot/press-buffer.js';
 import { createFixedLoop } from '../../src/boot/loop.js';
 
 /** Builds a complete valid graybox SimConfig, with optional overrides. */
@@ -22,7 +23,7 @@ function makeConfig(over = {}) {
     arena: GRAYBOX_ARENA,
     slots: createSlots(['human', 'off', 'off', 'off']),
     rules: createMatchRules({ chaos: 0, startHearts: 3 }),
-    bossHp: 0,
+    boss: null,
     ...over,
   };
 }
@@ -191,7 +192,7 @@ test('a placed tier 1 bomb emits input_consumed and bomb_placed, then blasts exa
   assert.equal(consumed.button, BUTTON.BOMB);
   assert.equal(consumed.tick, 1);
   assert.equal(placed.tick, 1);
-  assert.equal(placed.bombId, 1);
+  assert.equal(placed.bombId, 1000);
   assert.equal(placed.ownerId, 0);
   assert.equal(placed.tier, 1);
   assert.deepEqual(placed.pos, { x: -5, y: 0.32, z: -5 });
@@ -214,7 +215,7 @@ test('a placed tier 1 bomb emits input_consumed and bomb_placed, then blasts exa
   assert.equal(stepsAfterPlacement, BOMB.fuseTicks);
   assert.equal(blastEvent.tick - placed.tick, 150);
   assert.equal(blastEvent.tick, 151);
-  assert.equal(blastEvent.bombId, 1);
+  assert.equal(blastEvent.bombId, 1000);
   assert.equal(blastEvent.ownerId, 0);
   assert.equal(blastEvent.radius, BOMB.blastRadius[0]);
   assert.equal(blastEvent.tier, 1);
@@ -412,12 +413,14 @@ function keyEvent(code, over = {}) {
   return { code, repeat: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...over };
 }
 
-test('keyboard maps WASD and arrows, buffers presses for six samples and clears on input_consumed', () => {
+test('keyboard maps WASD and arrows and reports new presses only once', () => {
   const target = makeTarget();
   const keyboard = createKeyboard({ target });
   assert.equal(assertImplements('InputSource', keyboard), keyboard);
   assert.deepEqual(keyboard.listDevices(), ['keyboard']);
   assert.deepEqual(keyboard.pollMenu(), []);
+  assert.deepEqual(keyboard.pollDevices(), []);
+  assert.equal('handleEvents' in keyboard, false);
   assert.deepEqual(validate('InputFrame', keyboard.sample()[0]), []);
 
   // Movement via WASD.
@@ -441,38 +444,97 @@ test('keyboard maps WASD and arrows, buffers presses for six samples and clears 
   target.dispatch('keyup', keyEvent('ArrowRight'));
   assert.equal(keyboard.sample()[0].moveX, 0);
 
-  // Space buffers BOMB for exactly INPUT_BUFFER_TICKS samples.
+  // Space reports a new BOMB press on the next sample only; PressBuffer holds it.
   target.dispatch('keydown', keyEvent('Space'));
-  for (let i = 0; i < INPUT_BUFFER_TICKS; i++) {
-    frames = keyboard.sample();
-    assert.ok((frames[0].held & BUTTON.BOMB) !== 0);
-    assert.ok((frames[0].pressed & BUTTON.BOMB) !== 0, `sample ${i + 1} should still be pressed`);
-  }
   frames = keyboard.sample();
-  assert.equal(frames[0].pressed & BUTTON.BOMB, 0, 'the press expires after six samples');
+  assert.ok((frames[0].held & BUTTON.BOMB) !== 0);
+  assert.ok((frames[0].pressed & BUTTON.BOMB) !== 0, 'the new press is reported once');
+  frames = keyboard.sample();
+  assert.equal(frames[0].pressed & BUTTON.BOMB, 0, 'the press is not repeated while held');
   assert.ok((frames[0].held & BUTTON.BOMB) !== 0, 'the key is still held');
+
+  // Key repeat does not add another press.
+  target.dispatch('keydown', keyEvent('Space', { repeat: true }));
+  assert.equal(keyboard.sample()[0].pressed & BUTTON.BOMB, 0);
   target.dispatch('keyup', keyEvent('Space'));
   assert.equal(keyboard.sample()[0].held & BUTTON.BOMB, 0);
 
-  // input_consumed clears only its own bit and stops the remaining buffer.
+  // Releasing and pressing again produces a fresh press.
   target.dispatch('keydown', keyEvent('Space'));
   assert.ok((keyboard.sample()[0].pressed & BUTTON.BOMB) !== 0);
-  keyboard.handleEvents([makeEvent('input_consumed', 1, { playerId: 1, button: BUTTON.BOMB })]);
-  assert.ok((keyboard.sample()[0].pressed & BUTTON.BOMB) !== 0, 'other players do not clear it');
-  keyboard.handleEvents([makeEvent('input_consumed', 2, { playerId: 0, button: BUTTON.GRAB })]);
-  assert.ok((keyboard.sample()[0].pressed & BUTTON.BOMB) !== 0, 'other buttons do not clear it');
-  keyboard.handleEvents([makeEvent('input_consumed', 3, { playerId: 0, button: BUTTON.BOMB })]);
+  target.dispatch('keyup', keyEvent('Space'));
   assert.equal(keyboard.sample()[0].pressed & BUTTON.BOMB, 0);
+  keyboard.dispose();
+});
+
+test('press buffer holds each press for six ticks and consume clears only its own bit', () => {
+  const buffer = createPressBuffer();
+  assert.equal(assertImplements('PressBuffer', buffer), buffer);
+  const neutral = () => [createInputFrame(), createInputFrame(), createInputFrame(), createInputFrame()];
+
+  const freshFrame = createInputFrame({
+    moveX: 0.5, moveZ: -0.5, held: BUTTON.GRAB, pressed: BUTTON.BOMB,
+  });
+  const fresh = [freshFrame, ...neutral().slice(1)];
+  for (let i = 0; i < INPUT_BUFFER_TICKS; i++) {
+    const applied = buffer.apply(i === 0 ? fresh : neutral());
+    assert.ok((applied[0].pressed & BUTTON.BOMB) !== 0, `apply ${i + 1} should keep the press`);
+    if (i === 0) {
+      assert.equal(applied[0].moveX, 0.5);
+      assert.equal(applied[0].moveZ, -0.5);
+      assert.equal(applied[0].held, BUTTON.GRAB);
+      assert.equal(freshFrame.pressed, BUTTON.BOMB, 'the input frame is not mutated');
+    }
+    assert.deepEqual(applied.slice(1), neutral().slice(1));
+  }
+  assert.equal(buffer.apply(neutral())[0].pressed & BUTTON.BOMB, 0, 'the press expires after six ticks');
+
+  const both = [createInputFrame({ pressed: BUTTON.BOMB | BUTTON.GRAB }), ...neutral().slice(1)];
+  buffer.apply(both);
+  buffer.consume([makeEvent('input_consumed', 1, { playerId: 1, button: BUTTON.BOMB })]);
+  buffer.consume([makeEvent('input_consumed', 2, { playerId: 0, button: BUTTON.BOMB })]);
+  let applied = buffer.apply(neutral());
+  assert.equal(applied[0].pressed & BUTTON.BOMB, 0, 'consume cleared BOMB');
+  assert.ok((applied[0].pressed & BUTTON.GRAB) !== 0, 'consume leaves other buttons alone');
+  buffer.consume([makeEvent('input_consumed', 3, { playerId: 0, button: BUTTON.GRAB })]);
+  applied = buffer.apply(neutral());
+  assert.equal(applied[0].pressed, 0);
+
+  buffer.apply(both);
+  buffer.reset();
+  assert.equal(buffer.apply(neutral())[0].pressed, 0, 'reset drops every buffered press');
+});
+
+test('keyboard plus press buffer places one bomb and it blasts 150 ticks after placement', () => {
+  const target = makeTarget();
+  const keyboard = createKeyboard({ target });
+  const pressBuffer = createPressBuffer();
+  const sim = createGrayboxSim(makeConfig());
+  target.dispatch('keydown', keyEvent('Space'));
+
+  const placedEvents = [];
+  for (let i = 0; i < 10; i++) {
+    const events = stepChecked(sim, pressBuffer.apply(keyboard.sample()));
+    pressBuffer.consume(events);
+    placedEvents.push(...events.filter((event) => event.type === 'bomb_placed'));
+  }
+  assert.equal(placedEvents.length, 1);
+  assert.equal(placedEvents[0].bombId, 1000);
+  assert.equal(placedEvents[0].variant, 'standard');
   target.dispatch('keyup', keyEvent('Space'));
 
-  // A fresh press after release works again; key repeat does not add presses.
-  target.dispatch('keydown', keyEvent('Space'));
-  keyboard.sample();
-  target.dispatch('keydown', keyEvent('Space', { repeat: true }));
-  keyboard.handleEvents([makeEvent('input_consumed', 4, { playerId: 0, button: BUTTON.BOMB })]);
-  assert.equal(keyboard.sample()[0].pressed & BUTTON.BOMB, 0, 'repeat does not re-buffer');
-  target.dispatch('keyup', keyEvent('Space'));
-  keyboard.dispose();
+  let blastTick = null;
+  for (let tick = 10; tick < 200; tick++) {
+    const events = stepChecked(sim, pressBuffer.apply(keyboard.sample()));
+    pressBuffer.consume(events);
+    const blast = events.find((event) => event.type === 'blast');
+    if (blast) {
+      blastTick = blast.tick;
+      break;
+    }
+  }
+  assert.equal(blastTick, placedEvents[0].tick + BOMB.fuseTicks);
+  assert.equal(blastTick, 151);
 });
 
 test('keyboard releases everything on blur and stops listening after dispose', () => {
