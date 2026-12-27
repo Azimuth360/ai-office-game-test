@@ -1,5 +1,5 @@
-// Keyboard input for the one-player graybox. Keeps buffered presses for six samples.
-import { BUTTON, INPUT_BUFFER_TICKS, MAX_PLAYERS } from '../contracts/constants.js';
+// Keyboard input for the one-player graybox. Reports new presses only.
+import { BUTTON, MAX_PLAYERS } from '../contracts/constants.js';
 import { createInputFrame } from '../contracts/types.js';
 
 const MOVE_CODES = new Set([
@@ -33,9 +33,9 @@ function isEditableTarget(event) {
 /**
  * Creates an InputSource backed by keyboard events on `target`.
  *
- * Player 1 uses WASD or the arrow keys and Space for BOMB. A press stays in
- * `pressed` for six samples or until an `input_consumed` event clears its bit.
- * Blur releases every key and every buffered press.
+ * Player 1 uses WASD or the arrow keys and Space for BOMB. `pressed` holds
+ * new presses only; the caller's press buffer keeps each press alive for six
+ * ticks. Blur releases every key and every pending press.
  *
  * @param {object} options
  * @param {EventTarget} options.target Element or window that dispatches key events.
@@ -44,8 +44,8 @@ function isEditableTarget(event) {
 export function createKeyboard({ target } = {}) {
   /** @type {Set<string>} */
   const heldCodes = new Set();
-  /** @type {Map<number, number>} button bit -> remaining buffered samples */
-  const pressBuffers = new Map();
+  /** @type {number} new button presses collected since the last sample */
+  let pendingPresses = 0;
   let disposed = false;
 
   /** @returns {number} held button bitmask for the local player */
@@ -54,11 +54,6 @@ export function createKeyboard({ target } = {}) {
       if (code === 'Space') return BUTTON.BOMB;
     }
     return 0;
-  }
-
-  /** Adds a fresh buffered press for a mapped button. */
-  function bufferPress(button) {
-    pressBuffers.set(button, INPUT_BUFFER_TICKS);
   }
 
   /** @param {Event} event */
@@ -70,7 +65,7 @@ export function createKeyboard({ target } = {}) {
     if (event.repeat === true) return;
     if (heldCodes.has(code)) return;
     heldCodes.add(code);
-    if (code === 'Space') bufferPress(BUTTON.BOMB);
+    if (code === 'Space') pendingPresses |= BUTTON.BOMB;
   }
 
   /** @param {Event} event */
@@ -85,7 +80,7 @@ export function createKeyboard({ target } = {}) {
   /** Releases every key and buffered press. */
   function releaseAll() {
     heldCodes.clear();
-    pressBuffers.clear();
+    pendingPresses = 0;
   }
 
   /** @param {Event} _event */
@@ -116,48 +111,25 @@ export function createKeyboard({ target } = {}) {
     return { x, z };
   }
 
-  /** @returns {number} bitmask of presses still inside their buffer window */
-  function pressedButtons() {
-    let bits = 0;
-    for (const [button, ticks] of pressBuffers) {
-      if (ticks > 0) bits |= button;
-    }
-    return bits;
-  }
-
   /** @returns {(object|null)[]} four InputFrames, one per player slot */
   function sample() {
     const axes = moveAxes();
     const held = heldButtons();
-    const pressed = pressedButtons();
+    const pressed = pendingPresses;
     const frames = [];
     frames.push(createInputFrame({ moveX: axes.x, moveZ: axes.z, held, pressed }));
     for (let i = 1; i < MAX_PLAYERS; i++) frames.push(createInputFrame());
-
-    // Output first, then age the buffers: a press is visible for exactly six samples.
-    for (const [button, ticks] of [...pressBuffers]) {
-      const next = ticks - 1;
-      if (next <= 0) pressBuffers.delete(button);
-      else pressBuffers.set(button, next);
-    }
+    pendingPresses = 0;
     return frames;
-  }
-
-  /**
-   * Clears buffered presses named by input_consumed events.
-   * @param {object[]} events
-   */
-  function handleEvents(events) {
-    if (!Array.isArray(events)) return;
-    for (const event of events) {
-      if (!event || event.type !== 'input_consumed') continue;
-      if (event.playerId !== 0) continue;
-      pressBuffers.delete(event.button);
-    }
   }
 
   /** @returns {string[]} menu intents since the last call (none in the graybox) */
   function pollMenu() {
+    return [];
+  }
+
+  /** @returns {{deviceId: string, intent: string}[]} device-tagged menu intents (none in the graybox) */
+  function pollDevices() {
     return [];
   }
 
@@ -185,5 +157,5 @@ export function createKeyboard({ target } = {}) {
     }
   }
 
-  return { sample, handleEvents, pollMenu, listDevices, assign, dispose };
+  return { sample, pollMenu, pollDevices, listDevices, assign, dispose };
 }

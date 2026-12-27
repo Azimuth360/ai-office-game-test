@@ -2,15 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  ARENA_NAMES, BLAST, BOMB, BONK, BOSS, BUTTON, CHAIN, CHAOS_SCHEDULE, CHARACTERS,
-  CONTRACT_VERSION, DT, ENUMS, GRAVITY, GRAYBOX_ARENA, INPUT_BUFFER_TICKS, MAX_PLAYERS,
-  MUTATORS, MUTATOR_WARN_TICKS, PLAYER, SCORE, SUDDEN_DEATH, TICK_RATE, TITLE,
-  CONTRACT_VERSION as VERSION_ALIAS, deepFreeze,
+  ARENA_NAMES, ARENA_RULES, ASSIST, BLAST, BOMB, BOMB_MINI, BOMB_PHYSICS, BONK, BOSS, BRIDGE,
+  BUTTON, CHAIN, CHAOS_SCHEDULE, CONTRACT_VERSION, COVER, DEBRIS, DT, ENUMS, GRAVITY, GRAYBOX_ARENA,
+  INPUT_BUFFER_TICKS, MAX_PLAYERS, MAX_SLOTS, MUTATORS, MUTATOR_WARN_TICKS, PERKS, PLAYER, PROPS,
+  SCORE, SHOCKWAVE, SUDDEN_DEATH, TICK_RATE, TITLE, CONTRACT_VERSION as VERSION_ALIAS, deepFreeze,
 } from '../../src/contracts/constants.js';
+import { CHARACTER_REGISTRY } from '../../src/contracts/characters.js';
 import {
-  SCHEMAS, assertValid, check, createInitialState, createInputFrame, createMatchRules,
-  createSlots, groundHeightAt, hashState, isOccluded, isSolidGone, rampHeightAt, rngNext,
-  segmentHitsBox, validate,
+  SCHEMAS, assertValid, blocksBody, boxDistanceXZ, check, createInitialState, createInputFrame,
+  createMatchRules, createSlots, groundHeightAt, hashState, isOccluded, isSolidGone, liveSolidBoxes,
+  rampHeightAt, rngNext, segmentHitsBox, solidBoxAt, validate,
 } from '../../src/contracts/types.js';
 import {
   EVENT_SCHEMAS, EVENT_TYPES, MATCH_EVENT_TYPES, SIM_EVENT_TYPES, makeEvent, validateEvent,
@@ -23,7 +24,20 @@ const makeConfig = (over = {}) => ({
   arena: GRAYBOX_ARENA,
   slots: createSlots(['human', 'off', 'off', 'off']),
   rules: createMatchRules(),
-  bossHp: 0,
+  boss: null,
+  ...over,
+});
+
+/** Builds a complete valid BossDef. */
+const makeBoss = (over = {}) => ({
+  id: 'overwick', name: 'Overwick', maxHp: 12, stageHp: [12, 8, 4], coopHpScale: 1.25,
+  radius: BOSS.radius, height: BOSS.height, speed: BOSS.speed,
+  exposeRule: 'blastTier', exposeTier: [2, 2, 3], exposedTicks: [240, 240, 240], attackGapTicks: 60,
+  attacks: [
+    { kind: 'slam', minStage: 1, telegraphTicks: 60, activeTicks: 30, radius: 3.5, knockback: 9 },
+    { kind: 'waxSpit', minStage: 2, telegraphTicks: 45, activeTicks: 20, radius: 2.5, knockback: 6 },
+  ],
+  triggers: [{ stage: 2, action: 'warnBridges' }],
   ...over,
 });
 
@@ -68,13 +82,83 @@ function unresolvedSpecs(spec, path, errors) {
   else errors.push(`${path}: unknown spec "${spec}"`);
 }
 
+const EXPECTED_ENUMS = {
+  ArenaId: ['graybox', 'mossgear', 'tidelock', 'cinderkettle', 'nullspire', 'wickwell', 'clockloft'],
+  CharId: ['tuggs', 'pipla', 'mox', 'dob', 'fenn', 'gildy'],
+  SlotKind: ['human', 'bot', 'off'],
+  Difficulty: ['easy', 'normal', 'hard'],
+  Mode: ['battle', 'campaign'],
+  PlayerAction: ['idle', 'run', 'place', 'grab', 'pump', 'throw', 'kick', 'launched', 'stunned', 'ko', 'cheer'],
+  BombPhase: ['resting', 'carried', 'airborne', 'sliding'],
+  PickupKind: ['bombUp', 'fireUp', 'speedUp', 'heart', 'kick', 'remote', 'megaCore', 'miniPack', 'hex'],
+  CurseKind: ['slowpoke', 'butterfingers', 'leakyFuse'],
+  SolidKind: ['floor', 'wall', 'pillar', 'bridge', 'crumble'],
+  SolidStatus: ['intact', 'warning', 'gone'],
+  RampRise: ['+x', '-x', '+z', '-z'],
+  HazardKind: ['conveyor', 'bouncePad', 'lava', 'tide', 'gust'],
+  Surface: ['floor', 'wall', 'crate', 'head', 'boss'],
+  KoCause: ['blast', 'bonk', 'ringOut', 'hazard', 'ring', 'boss'],
+  MutatorId: ['moonBoots', 'popcornRain', 'magnetMayhem', 'greasedFloor',
+    'hotPotato', 'tiltQuake', 'twinFuse', 'bigNoggin'],
+  RingPhase: ['idle', 'warn', 'shrink', 'final'],
+  BossPhase: ['sleep', 'hunt', 'telegraph', 'attack', 'exposed', 'down'],
+  BossAttack: ['slam', 'waxSpit', 'spin'],
+  MatchPhase: ['intro', 'countdown', 'playing', 'suddenDeath', 'roundEnd', 'matchEnd'],
+  RoundEndReason: ['lastStanding', 'draw', 'bossDown', 'teamWiped', 'objective', 'timeUp'],
+  Medal: ['swift', 'untouched', 'chain', 'bonk', 'wrecker'],
+  Award: ['mvp', 'chainBoss', 'bonkArtist', 'edgeLord'],
+  Screen: ['title', 'modeSelect', 'lobby', 'setup', 'campaign', 'online', 'hud', 'pause', 'results', 'options'],
+  UICommandType: ['start', 'resume', 'restart', 'quit', 'option', 'lobby', 'online'],
+  OptionKey: ['musicVolume', 'sfxVolume', 'muted', 'reducedMotion', 'nightMode'],
+  MenuIntent: ['up', 'down', 'left', 'right', 'confirm', 'back', 'pause'],
+  MusicState: ['silent', 'menu', 'battle', 'suddenDeath', 'boss', 'victory', 'defeat'],
+  TeamMode: ['ffa', 'teams', 'coop'],
+  AssistLevel: ['handicap', 'off', 'light', 'full'],
+  BombVariant: ['standard', 'mini'],
+  CoverClass: ['none', 'light', 'heavy'],
+  DamageStage: ['intact', 'cracked', 'warning', 'toppled', 'gone'],
+  Cardinal: ['+x', '-x', '+z', '-z'],
+  PropKind: ['barrel', 'crystal', 'mine'],
+  PropStatus: ['armed', 'primed', 'spent'],
+  DebrisKind: ['crateShard', 'stoneChunk', 'bridgePlank', 'propScrap'],
+  PerkId: ['kettleGuard', 'lanternFlare', 'lodestone', 'parasolDrift', 'quickFlick', 'demolitionCharge'],
+  BattlePreset: ['none', 'miniMayhem', 'megaOnly', 'lowGravThrows', 'glassBridges', 'chainOverdrive',
+    'suddenDeathStart', 'barrelParty', 'popPop'],
+  BossId: ['overwick', 'kilnmaw', 'grandwick'],
+  ExposeRule: ['blastTier', 'afterSlam'],
+  StageAction: ['warnBridges', 'spawnBarrels', 'doubleGusts'],
+  ObjectiveKind: ['lastStanding', 'demolish', 'survive', 'boss'],
+  CampaignTwist: ['emberCarry', 'demolitionClock', 'oneWick'],
+  LobbyActionType: ['join', 'leave', 'setChar', 'setPalette', 'setTeam', 'setAssist', 'setReady', 'setMode',
+    'setArena', 'setCampaign', 'setStage', 'setTeamMode', 'setRounds', 'setBotFill', 'setDifficulty',
+    'setClassicStats', 'setPreset', 'setChaos'],
+  NetPhase: ['local', 'connecting', 'lobby', 'playing', 'stalled', 'desync', 'closed'],
+};
+
+const EXPECTED_EVENT_TYPES = [
+  'input_consumed', 'footstep', 'taunt', 'bomb_placed', 'bomb_grabbed', 'bomb_pumped',
+  'bomb_thrown', 'bomb_kicked', 'bomb_bounced', 'head_bonk', 'blast', 'bomb_launched',
+  'player_knocked', 'chain_ended', 'overcharged', 'crate_cracked', 'cover_cracked',
+  'cover_shattered', 'pillar_toppled', 'bridge_warned', 'bridge_collapsed', 'bridge_restored',
+  'prop_primed', 'prop_detonated', 'debris_hit', 'perk_triggered', 'crate_broken',
+  'pickup_spawned', 'pickup_taken', 'curse_changed', 'player_launched', 'player_stunned',
+  'player_hurt', 'player_ko', 'solid_changed', 'mutator_warned', 'mutator_started',
+  'mutator_ended', 'drop_warned', 'ring_changed', 'boss_changed', 'boss_hit', 'match_phase',
+  'round_end', 'match_end', 'objective_progress', 'stage_cleared', 'seat_changed',
+];
+
+const EXPECTED_MATCH_EVENTS = [
+  'match_phase', 'round_end', 'match_end', 'objective_progress', 'stage_cleared', 'seat_changed',
+];
+
 test('contract metadata and constants match the frozen values', () => {
-  assert.equal(CONTRACT_VERSION, 1);
-  assert.equal(VERSION_ALIAS, 1);
+  assert.equal(CONTRACT_VERSION, 2);
+  assert.equal(VERSION_ALIAS, 2);
   assert.equal(TITLE, 'FUSE RIOT');
   assert.equal(TICK_RATE, 60);
   assert.equal(DT, 1 / 60);
   assert.equal(MAX_PLAYERS, 4);
+  assert.equal(MAX_SLOTS, 8);
   assert.equal(INPUT_BUFFER_TICKS, 6);
   assert.equal(GRAVITY, 22);
   assert.deepEqual(BUTTON, { BOMB: 1, GRAB: 2, PUMP: 4, DETONATE: 8, TAUNT: 16 });
@@ -95,6 +179,19 @@ test('contract metadata and constants match the frozen values', () => {
   assert.deepEqual(BOMB.carrySpeed, [1, 0.85, 0.65]);
   assert.equal(BOMB.fuseTicks, 150);
   assert.deepEqual(BOMB.throwSpeed, [9, 8, 7]);
+
+  assert.equal(BOMB_MINI.radius, 0.21);
+  assert.equal(BOMB_MINI.blastRadius, 1.4);
+  assert.equal(BOMB_MINI.maxBlastRadius, 2.4);
+  assert.equal(BOMB_MINI.fuseTicks, 90);
+  assert.deepEqual(BOMB_PHYSICS.mass, [1, 1.45, 2.2]);
+  assert.deepEqual(SHOCKWAVE.scale, [1.45, 1.55, 1.65]);
+  assert.equal(SHOCKWAVE.miniScale, 1.35);
+  assert.deepEqual(COVER.crate.tier, [1, 2, 3]);
+  assert.deepEqual(COVER.heavy.tier, [0, 1, 3]);
+  assert.equal(COVER.chainTierUpAt, 5);
+  assert.deepEqual(BRIDGE.warnTicks, 120);
+  assert.deepEqual(ARENA_RULES.minShortSide, 28);
 
   assert.equal(BLAST.expandTicks, 8);
   assert.equal(BLAST.ttlTicks, 24);
@@ -127,14 +224,21 @@ test('contract metadata and constants match the frozen values', () => {
   ]);
   assert.deepEqual(ENUMS.MutatorId, Object.keys(MUTATORS));
   assert.equal(CHAOS_SCHEDULE.length, 4);
-  assert.deepEqual(Object.keys(CHARACTERS), ['tuggs', 'pipla', 'mox', 'dob']);
-  assert.deepEqual(Object.keys(ARENA_NAMES), ['graybox', 'mossgear', 'tidelock', 'cinderkettle', 'nullspire']);
+  assert.deepEqual(Object.keys(CHARACTER_REGISTRY), ['tuggs', 'pipla', 'mox', 'dob', 'fenn', 'gildy']);
+  assert.deepEqual(Object.keys(ARENA_NAMES), [
+    'graybox', 'mossgear', 'tidelock', 'cinderkettle', 'nullspire', 'wickwell', 'clockloft',
+  ]);
+});
+
+test('enum lists are pinned to contracts v2', () => {
+  assert.deepEqual(ENUMS, EXPECTED_ENUMS);
 });
 
 test('every constant object and array is deeply frozen', () => {
   const values = {
-    BUTTON, ENUMS, PLAYER, BOMB, BLAST, CHAIN, BONK, SCORE, SUDDEN_DEATH, BOSS,
-    MUTATORS, CHAOS_SCHEDULE, CHARACTERS, ARENA_NAMES, GRAYBOX_ARENA,
+    BUTTON, ENUMS, PLAYER, BOMB, BOMB_MINI, BOMB_PHYSICS, SHOCKWAVE, COVER, BRIDGE, PROPS, DEBRIS,
+    ASSIST, PERKS, ARENA_RULES, BLAST, CHAIN, BONK, SCORE, SUDDEN_DEATH, BOSS,
+    MUTATORS, CHAOS_SCHEDULE, CHARACTER_REGISTRY, ARENA_NAMES, GRAYBOX_ARENA,
   };
   for (const [name, value] of Object.entries(values)) assertDeepFrozen(value, name);
   assert.ok(Object.isFrozen(deepFreeze({ nested: { list: [1, 2] } })));
@@ -153,10 +257,12 @@ test('tier tables have length 3 and chain multipliers have the placeholder', () 
 test('graybox arena has the documented geometry', () => {
   assert.equal(GRAYBOX_ARENA.id, 'graybox');
   assert.equal(GRAYBOX_ARENA.spawns.length, 4);
+  assert.equal(GRAYBOX_ARENA.rivalSpawns.length, 4);
   assert.equal(GRAYBOX_ARENA.solids.length, 7);
   assert.equal(GRAYBOX_ARENA.ramps.length, 1);
   assert.equal(GRAYBOX_ARENA.crates.length, 4);
   assert.deepEqual(GRAYBOX_ARENA.hazards, []);
+  assert.deepEqual(GRAYBOX_ARENA.props, []);
 
   const floor = GRAYBOX_ARENA.solids.find((s) => s.id === 1);
   assert.deepEqual(floor.min, { x: -6.5, y: -1, z: -6.5 });
@@ -183,8 +289,9 @@ test('every schema and event spec string resolves', () => {
 });
 
 test('event type lists partition sim and match events', () => {
+  assert.deepEqual(EVENT_TYPES, EXPECTED_EVENT_TYPES);
   assert.deepEqual(EVENT_TYPES, Object.keys(EVENT_SCHEMAS));
-  assert.deepEqual(MATCH_EVENT_TYPES, ['match_phase', 'round_end', 'match_end']);
+  assert.deepEqual(MATCH_EVENT_TYPES, EXPECTED_MATCH_EVENTS);
   for (const type of MATCH_EVENT_TYPES) assert.ok(EVENT_TYPES.includes(type));
   assert.equal(SIM_EVENT_TYPES.length + MATCH_EVENT_TYPES.length, EVENT_TYPES.length);
   assert.ok(Object.isFrozen(EVENT_TYPES));
@@ -201,19 +308,25 @@ test('graybox arena, SimConfig and initial SimState validate', () => {
   assert.deepEqual(validate('SimState', state), []);
   assert.equal(assertValid('SimState', state), state);
   assert.equal(state.tick, 0);
-  assert.equal(state.players.length, 4);
+  assert.equal(state.nextId, 1000);
+  assert.equal(state.players.length, 8);
   state.players.forEach((player, i) => assert.equal(player.id, i));
   assert.equal(state.players[0].active, true);
   assert.equal(state.players[1].active, false);
   assert.equal(state.players[1].alive, false);
   assert.equal(state.players[1].hearts, 0);
+  assert.equal(state.players[7].kind, 'off');
   assert.equal(state.boss, null);
   assert.equal(state.solids.length, 1);
   assert.equal(state.solids[0].id, 7);
+  assert.equal(state.solids[0].stage, 'intact');
+  assert.equal(state.solids[0].hp, 1);
+  assert.equal(state.solids[0].toppleDir, null);
 
   // A config with a boss also produces a valid initial state.
-  const bossState = createInitialState(makeConfig({ bossHp: 12 }));
+  const bossState = createInitialState(makeConfig({ boss: makeBoss() }));
   assert.deepEqual(validate('SimState', bossState), []);
+  assert.equal(bossState.boss.bossId, 'overwick');
   assert.equal(bossState.boss.hp, 12);
 });
 
@@ -253,23 +366,24 @@ test('validators reject unknown keys, missing keys, NaN, bad enums, duplicate id
 
 test('makeEvent round-trips valid events and throws on bad payloads', () => {
   const placed = makeEvent('bomb_placed', 7, {
-    bombId: 1, ownerId: 0, pos: { x: 1.5, y: 0.32, z: -2 }, tier: 1,
+    bombId: 1, ownerId: 0, pos: { x: 1.5, y: 0.32, z: -2 }, tier: 1, variant: 'standard',
   });
   assert.deepEqual(validateEvent(placed), []);
   assert.deepEqual(placed, {
-    bombId: 1, ownerId: 0, pos: { x: 1.5, y: 0.32, z: -2 }, tier: 1, type: 'bomb_placed', tick: 7,
+    bombId: 1, ownerId: 0, pos: { x: 1.5, y: 0.32, z: -2 }, tier: 1, variant: 'standard',
+    type: 'bomb_placed', tick: 7,
   });
 
   const blast = makeEvent('blast', 151, {
-    blastId: 2, bombId: 1, ownerId: 0, pos: { x: 0, y: 0.32, z: 0 }, radius: 2.25,
-    tier: 1, chainId: 3, chainIndex: 1, multiplier: 1,
+    blastId: 2, bombId: 1, propId: null, ownerId: 0, pos: { x: 0, y: 0.32, z: 0 }, radius: 2.25,
+    shockwaveRadius: 3.2625, tier: 1, variant: 'standard', chainId: 3, chainIndex: 1, multiplier: 1,
   });
   assert.deepEqual(validateEvent(blast), []);
   assert.deepEqual(validateEvent(makeEvent('match_phase', 0, { phase: 'intro', round: 0 })), []);
 
   assert.throws(() => makeEvent('bomb_placed', 1, { bombId: 1, ownerId: 0, tier: 1 }), TypeError);
   assert.throws(() => makeEvent('bomb_placed', 1, {
-    bombId: 1, ownerId: 0, pos: { x: 0, y: 0, z: 0 }, tier: 4,
+    bombId: 1, ownerId: 0, pos: { x: 0, y: 0, z: 0 }, tier: 4, variant: 'standard',
   }), TypeError);
   assert.throws(() => makeEvent('taunt', 1, { playerId: 0, extra: true }), TypeError);
   assert.throws(() => makeEvent('not_a_real_event', 1, {}), TypeError);
@@ -333,6 +447,7 @@ test('crate tops and destructible solids affect ground, and isSolidGone is pure'
   assert.equal(isSolidGone(state, 7), false);
 
   state.solids[0].status = 'gone';
+  state.solids[0].stage = 'gone';
   assert.equal(isSolidGone(state, 7), true);
   assert.equal(groundHeightAt(GRAYBOX_ARENA, state, 7, 0, 0), null);
 
@@ -375,6 +490,71 @@ test('segmentHitsBox and isOccluded follow the shared occlusion rule', () => {
   ), false);
 });
 
+test('blocksBody lets an overlapping body escape or slide but blocks walls and deeper moves', () => {
+  const wall = { min: { x: 0, y: 0, z: -5 }, max: { x: 1, y: 2, z: 5 } };
+  const radius = PLAYER.radius;
+  const height = PLAYER.height;
+
+  // A normal wall blocks a body moving into it.
+  assert.equal(blocksBody(wall, { x: -0.5, z: 0 }, { x: -0.2, z: 0 }, radius, 0, height), true);
+  // Moving away from a wall is allowed.
+  assert.equal(blocksBody(wall, { x: -0.2, z: 0 }, { x: -0.5, z: 0 }, radius, 0, height), false);
+  // A body already overlapping the wall may not push deeper into it.
+  assert.equal(blocksBody(wall, { x: -0.1, z: 0 }, { x: 0.1, z: 0 }, radius, 0, height), true);
+  // It may move away or slide sideways along the wall.
+  assert.equal(blocksBody(wall, { x: -0.1, z: 0 }, { x: -0.5, z: 0 }, radius, 0, height), false);
+  assert.equal(blocksBody(wall, { x: -0.1, z: 0 }, { x: -0.1, z: 1 }, radius, 0, height), false);
+  // Boxes no taller than step height do not block.
+  assert.equal(blocksBody(
+    { min: { x: 0, y: 0, z: -1 }, max: { x: 1, y: 0.2, z: 1 } },
+    { x: -0.5, z: 0 }, { x: 0.2, z: 0 }, radius, 0, height,
+  ), false);
+  assert.equal(boxDistanceXZ(wall, -0.1, 0), 0.1);
+});
+
+test('solidBoxAt lies down in all four directions and vanishes once gone', () => {
+  const def = {
+    id: 1, kind: 'pillar', min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 3, z: 1 },
+    destructible: true, coverClass: 'heavy', maxHp: 3, toppleable: true,
+  };
+  const intact = { id: 1, status: 'intact', stage: 'intact', hp: 3, ticks: 0, toppleDir: null };
+  const toppled = (dir) => ({ id: 1, status: 'intact', stage: 'toppled', hp: 3, ticks: 0, toppleDir: dir });
+  const gone = { id: 1, status: 'gone', stage: 'gone', hp: 0, ticks: 0, toppleDir: null };
+
+  assert.deepEqual(validate('SolidState', toppled('+x')), []);
+  assert.deepEqual(validate('SolidState', gone), []);
+  assert.deepEqual(solidBoxAt(def, null), def);
+  assert.deepEqual(solidBoxAt(def, intact), def);
+  assert.deepEqual(solidBoxAt(def, toppled('+x')), {
+    min: { x: 1, y: 0, z: 0 }, max: { x: 4, y: 0.6, z: 1 },
+  });
+  assert.deepEqual(solidBoxAt(def, toppled('-x')), {
+    min: { x: -3, y: 0, z: 0 }, max: { x: 0, y: 0.6, z: 1 },
+  });
+  assert.deepEqual(solidBoxAt(def, toppled('+z')), {
+    min: { x: 0, y: 0, z: 1 }, max: { x: 1, y: 0.6, z: 4 },
+  });
+  assert.deepEqual(solidBoxAt(def, toppled('-z')), {
+    min: { x: 0, y: 0, z: -3 }, max: { x: 1, y: 0.6, z: 0 },
+  });
+  assert.equal(solidBoxAt(def, gone), null);
+  assert.equal(solidBoxAt(def, { ...toppled('+x'), toppleDir: null }), null);
+  assert.equal(liveSolidBoxes({ solids: [def] }, { solids: [gone] }).length, 0);
+});
+
+test('a toppled pillar stops occluding a chest-height segment and an intact one does', () => {
+  const from = { x: -4, y: 0.8, z: -3 };
+  const to = { x: -2, y: 0.8, z: -3 };
+  assert.equal(isOccluded(GRAYBOX_ARENA, null, from, to), true);
+
+  const state = createInitialState(makeConfig());
+  state.solids.push({
+    id: 3, status: 'intact', stage: 'toppled', hp: 0, ticks: 0, toppleDir: '+x',
+  });
+  assert.deepEqual(validate('SimState', state), []);
+  assert.equal(isOccluded(GRAYBOX_ARENA, state, from, to), false);
+});
+
 test('input, rules and slot factories produce valid shapes', () => {
   assert.deepEqual(createInputFrame(), { moveX: 0, moveZ: 0, held: 0, pressed: 0 });
   const rules = createMatchRules();
@@ -385,14 +565,23 @@ test('input, rules and slot factories produce valid shapes', () => {
   assert.deepEqual(rules.mutators, ENUMS.MutatorId);
   assert.equal(rules.suddenDeath, true);
   assert.equal(rules.friendlyFire, true);
+  assert.equal(rules.classicStats, false);
+  assert.equal(rules.preset, 'none');
+  assert.equal(rules.startTier, 1);
+  assert.equal(rules.bridgeRestoreTicks, 0);
   assert.deepEqual(validate('MatchRules', createMatchRules({ chaos: 3, suddenDeath: false })), []);
   const slots = createSlots(['human', 'bot', 'bot', 'off']);
-  assert.equal(slots.length, 4);
+  assert.equal(slots.length, 8);
+  const kinds = ['human', 'bot', 'bot', 'off', 'off', 'off', 'off', 'off'];
   slots.forEach((slot, i) => {
-    assert.equal(slot.kind, ['human', 'bot', 'bot', 'off'][i]);
-    assert.equal(slot.charId, ENUMS.CharId[i]);
+    assert.equal(slot.kind, kinds[i]);
+    assert.equal(slot.charId, ENUMS.CharId[i % ENUMS.CharId.length]);
+    assert.equal(slot.palette, Math.floor(i / ENUMS.CharId.length));
     assert.equal(slot.team, i);
     assert.equal(slot.difficulty, 'normal');
+    assert.equal(slot.assist, 'off');
+    assert.equal(slot.startHearts, null);
+    assert.equal(slot.loadout, null);
   });
   assert.deepEqual(validate('SimConfig', { ...makeConfig(), slots }), []);
 });
@@ -403,21 +592,32 @@ test('interfaces and assertImplements report missing methods', () => {
     'loadArena', 'render', 'resize', 'getTimeScale', 'getStats', 'setReducedMotion', 'dispose',
   ]);
   assert.deepEqual(INTERFACES.AudioSystem, [
-    'unlock', 'handleEvents', 'setMusic', 'update', 'setVolume', 'setMuted', 'getStats', 'dispose',
+    'unlock', 'handleEvents', 'setMusic', 'update', 'setVolume', 'setMuted',
+    'setArena', 'playCue', 'setNightMode', 'getStats', 'dispose',
   ]);
   assert.deepEqual(INTERFACES.InputSource, [
-    'sample', 'handleEvents', 'pollMenu', 'listDevices', 'assign', 'dispose',
+    'sample', 'pollMenu', 'pollDevices', 'listDevices', 'assign', 'dispose',
   ]);
+  assert.deepEqual(INTERFACES.InputTransport, ['submit', 'take', 'status', 'dispose']);
+  assert.deepEqual(INTERFACES.PressBuffer, ['apply', 'consume', 'reset']);
   assert.deepEqual(INTERFACES.UI, [
-    'showScreen', 'getScreen', 'update', 'handleEvents', 'handleIntents', 'dispose',
+    'showScreen', 'getScreen', 'update', 'handleEvents', 'handleIntents', 'setModel', 'dispose',
   ]);
-  assert.deepEqual(INTERFACES.Match, ['update', 'getState', 'snapshot', 'getView', 'getArena', 'dispose']);
+  assert.deepEqual(INTERFACES.Match, [
+    'update', 'getState', 'snapshot', 'getView', 'getArena', 'getResult', 'dispose',
+  ]);
   assert.deepEqual(INTERFACES.Bot, ['think']);
   assert.deepEqual(INTERFACES.BossBrain, ['think']);
   assert.deepEqual(validate('BossCommand', { moveX: 0, moveZ: 0, attack: null, targetPos: null }), []);
-  assert.deepEqual(validate('UICommand', { type: 'start', config: null, key: null, value: null }), []);
+  assert.deepEqual(validate('UICommand', {
+    type: 'start', config: null, key: null, value: null, lobby: null, relay: null, room: null,
+  }), []);
   assert.equal(FACTORIES.createSim.returns, 'Sim');
   assert.equal(FACTORIES.createMatch.module, 'src/modes/index.js');
+  assert.equal(FACTORIES.createLocalTransport.module, 'src/net/index.js');
+  assert.equal(FACTORIES.createLocalTransport.returns, 'InputTransport');
+  assert.equal(FACTORIES.createPressBuffer.module, 'src/net/index.js');
+  assert.equal(FACTORIES.createPressBuffer.returns, 'PressBuffer');
   assert.ok(Object.isFrozen(FACTORIES));
 
   const sim = { step() {}, getState() {}, snapshot() {}, hash() {} };

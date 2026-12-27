@@ -1,10 +1,11 @@
-// FROZEN after Wave 1. Method lists, module locations and signatures.
+// FROZEN after CX1 (contracts v2). Method lists, module locations and signatures.
 import { deepFreeze } from './constants.js';
 
 /**
  * @typedef {object} Sim
  * @property {(inputs: (object|null)[], bossCommand?: object|null) => object[]} step
- *   inputs has length 4; null means neutral. Returns this tick's events in emission order.
+ *   inputs is indexed by player id, up to MAX_SLOTS entries; null or absent means neutral.
+ *   Returns this tick's events in emission order.
  * @property {() => object} getState   live SimState, read-only to callers
  * @property {() => object} snapshot   independent deep copy
  * @property {() => string} hash       hashState(getState())
@@ -25,16 +26,33 @@ import { deepFreeze } from './constants.js';
  * @property {() => void} update   runs the lookahead scheduler
  * @property {(bus: 'music'|'sfx', value: number) => void} setVolume   0..1
  * @property {(muted: boolean) => void} setMuted
+ * @property {(arenaId: string) => void} setArena   an ArenaId
+ * @property {(name: string, data?: object) => void} playCue   menu, lobby and network sounds that are not events
+ * @property {(on: boolean) => void} setNightMode   quieter peaks for late play
  * @property {() => {voices: number, fuseVoices: number, music: string}} getStats
  * @property {() => void} dispose
  *
  * @typedef {object} InputSource
- * @property {() => (object|null)[]} sample   four InputFrames; call once per sim tick
- * @property {(events: object[]) => void} handleEvents   clears presses named by input_consumed
+ * @property {() => (object|null)[]} sample   four InputFrames, one per seat; call once per sim tick.
+ *   `pressed` holds new presses only. Each press is reported once; PressBuffer keeps it alive.
  * @property {() => string[]} pollMenu   MenuIntents since the last call
+ * @property {() => {deviceId: string, intent: string}[]} pollDevices   MenuIntents since the last call, with their
+ *   device, so a lobby knows who pressed
  * @property {() => string[]} listDevices
  * @property {(playerId: number, deviceId: string|null) => void} assign
  * @property {() => void} dispose
+ *
+ * @typedef {object} InputTransport
+ * @property {(tick: number, frames: (object|null)[]) => void} submit   local seats' InputFrames for a tick
+ * @property {(tick: number) => (object|null)[]|null} take   four frames, or null while a remote seat is late: stall.
+ *   Frames have been through packFrame and unpackFrame, in couch play too.
+ * @property {() => object} status   a NetStatus
+ * @property {() => void} dispose
+ *
+ * @typedef {object} PressBuffer   sits after the transport, so every peer applies it to the same data
+ * @property {(frames: (object|null)[]) => (object|null)[]} apply   holds each press for INPUT_BUFFER_TICKS ticks
+ * @property {(events: object[]) => void} consume   clears presses named by input_consumed
+ * @property {() => void} reset
  *
  * @typedef {object} UI
  * @property {(screen: string, data?: object) => void} showScreen
@@ -42,6 +60,7 @@ import { deepFreeze } from './constants.js';
  * @property {(state: object, view: object) => void} update
  * @property {(events: object[]) => void} handleEvents
  * @property {(intents: string[]) => void} handleIntents
+ * @property {(partial: object) => void} setModel   merges lobby, profile, campaign list and net status
  * @property {() => void} dispose
  *
  * @typedef {object} Match
@@ -50,6 +69,7 @@ import { deepFreeze } from './constants.js';
  * @property {() => object} snapshot
  * @property {() => object} getView   a MatchView
  * @property {() => object} getArena  the ArenaDef of the current round
+ * @property {() => object|null} getResult   a MatchResult once the match has ended, null before
  * @property {() => void} dispose
  *
  * @typedef {object} Bot
@@ -62,10 +82,13 @@ import { deepFreeze } from './constants.js';
 export const INTERFACES = deepFreeze({
   Sim: ['step', 'getState', 'snapshot', 'hash'],
   Renderer: ['loadArena', 'render', 'resize', 'getTimeScale', 'getStats', 'setReducedMotion', 'dispose'],
-  AudioSystem: ['unlock', 'handleEvents', 'setMusic', 'update', 'setVolume', 'setMuted', 'getStats', 'dispose'],
-  InputSource: ['sample', 'handleEvents', 'pollMenu', 'listDevices', 'assign', 'dispose'],
-  UI: ['showScreen', 'getScreen', 'update', 'handleEvents', 'handleIntents', 'dispose'],
-  Match: ['update', 'getState', 'snapshot', 'getView', 'getArena', 'dispose'],
+  AudioSystem: ['unlock', 'handleEvents', 'setMusic', 'update', 'setVolume', 'setMuted',
+    'setArena', 'playCue', 'setNightMode', 'getStats', 'dispose'],
+  InputSource: ['sample', 'pollMenu', 'pollDevices', 'listDevices', 'assign', 'dispose'],
+  InputTransport: ['submit', 'take', 'status', 'dispose'],
+  PressBuffer: ['apply', 'consume', 'reset'],
+  UI: ['showScreen', 'getScreen', 'update', 'handleEvents', 'handleIntents', 'setModel', 'dispose'],
+  Match: ['update', 'getState', 'snapshot', 'getView', 'getArena', 'getResult', 'dispose'],
   Bot: ['think'],
   BossBrain: ['think'],
 });
@@ -76,13 +99,16 @@ export const FACTORIES = deepFreeze({
   createRenderer: { module: 'src/render/index.js', returns: 'Renderer', args: '{canvas, reducedMotion, glFactory?}' },
   createBot: { module: 'src/ai/index.js', returns: 'Bot', args: '{playerId, difficulty, seed, arena}' },
   createBossBrain: { module: 'src/ai/index.js', returns: 'BossBrain', args: '{seed, arena}' },
-  createMatch: { module: 'src/modes/index.js', returns: 'Match', args: 'MatchConfig, {createSim}' },
+  createMatch: { module: 'src/modes/index.js', returns: 'Match', args: 'MatchConfig, {createSim, createBot, createBossBrain}' },
   createAudio: { module: 'src/audio/index.js', returns: 'AudioSystem', args: '{contextFactory, storage}' },
   createInput: { module: 'src/input/index.js', returns: 'InputSource', args: '{target, getGamepads, storage}' },
+  createLocalTransport: { module: 'src/net/index.js', returns: 'InputTransport', args: '' },
+  createPressBuffer: { module: 'src/net/index.js', returns: 'PressBuffer', args: '' },
   createUI: { module: 'src/ui/index.js', returns: 'UI', args: '{root, onCommand, storage}' },
 });
 // src/arenas/index.js additionally exports getArena(id) => ArenaDef and listArenas() => ArenaId[]
-// (the four playable arenas in Gauntlet order, without 'graybox').
+// (the finished playable arenas in ArenaId order, without 'graybox').
+// src/campaigns/index.js additionally exports campaignRegistry. It is pure data.
 
 /** Throws if `object` lacks any method of the named interface. Returns the object. */
 export function assertImplements(name, object) {

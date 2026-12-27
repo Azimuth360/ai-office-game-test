@@ -2,7 +2,8 @@
 // Draws lit arena boxes, a capsule player, bomb spheres, blast spheres and a
 // floor ring whose outer radius matches the blast radius exactly.
 import * as THREE from 'three';
-import { BOMB, CHARACTERS, PLAYER } from '../contracts/constants.js';
+import { BOMB, PLAYER } from '../contracts/constants.js';
+import { CHARACTER_REGISTRY } from '../contracts/characters.js';
 import { groundHeightAt } from '../contracts/types.js';
 
 /** Camera pitch below horizontal, in degrees. */
@@ -277,7 +278,7 @@ export function createGrayboxView({ canvas } = {}) {
     for (const player of state.players ?? []) {
       let visual = playerVisuals.get(player.id);
       if (!visual) {
-        const color = CHARACTERS[player.charId]?.color ?? '#1FA6A0';
+        const color = CHARACTER_REGISTRY[player.charId]?.color ?? '#1FA6A0';
         const material = trackMaterial(new THREE.MeshStandardMaterial({
           color: new THREE.Color(color), roughness: 0.55, metalness: 0.08,
         }));
