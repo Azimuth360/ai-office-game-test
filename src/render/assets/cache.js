@@ -27,6 +27,7 @@ function reasonOf(error) {
  *   get: (id: string) => ({ id: string, scene: object|null, animations: object[] }|null),
  *   status: () => { state: string, total: number, loaded: number, latched: number,
  *     failed: { id: string, reason: string }[] },
+ *   unloadTextures: (keep: (entry: object) => boolean) => number,
  *   dispose: () => void }}
  */
 export function createAssetCache({
@@ -234,6 +235,81 @@ export function createAssetCache({
     return finished.get(id) ?? null;
   }
 
+  /**
+   * Releases the GPU copy of every texture of latched assets that keep()
+   * rejects. Pictures stay in memory and the cache still closes them in
+   * dispose(). Returns the number of textures released by this call.
+   * @param {(entry: object) => boolean} keep receives each latched entry
+   * @returns {number}
+   */
+  function unloadTextures(keep) {
+    if (disposed || typeof keep !== 'function') return 0;
+    const keptTextures = new Set();
+    const droppedScenes = [];
+    for (const entry of entries) {
+      if (!entry || !latchedIds.has(entry.id)) continue;
+      const asset = finished.get(entry.id);
+      if (!asset) continue;
+      if (keep(entry)) collectTextures(asset.scene, keptTextures);
+      else droppedScenes.push(asset.scene);
+    }
+    const seen = new Set();
+    let freed = 0;
+    const release = (texture) => {
+      if (!texture || keptTextures.has(texture) || seen.has(texture)) return;
+      seen.add(texture);
+      if (typeof texture.dispose !== 'function') return;
+      try {
+        texture.dispose();
+        freed += 1;
+      } catch (_error) {
+        // A throwing texture must not stop the others.
+      }
+    };
+    const visitScene = (scene) => {
+      if (!scene || typeof scene.traverse !== 'function') return;
+      scene.traverse((node) => {
+        if (!node) return;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) {
+          if (!material) continue;
+          for (const value of Object.values(material)) {
+            if (!value) continue;
+            if (value.isTexture) release(value);
+            else if (Array.isArray(value)) {
+              for (const item of value) {
+                if (item && item.isTexture) release(item);
+              }
+            }
+          }
+        }
+      });
+    };
+    for (const scene of droppedScenes) visitScene(scene);
+    return freed;
+  }
+
+  /** Adds every texture referenced by materials under a scene to a set. */
+  function collectTextures(scene, target) {
+    if (!scene || typeof scene.traverse !== 'function') return;
+    scene.traverse((node) => {
+      if (!node) return;
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if (!material) continue;
+        for (const value of Object.values(material)) {
+          if (!value) continue;
+          if (value.isTexture) target.add(value);
+          else if (Array.isArray(value)) {
+            for (const item of value) {
+              if (item && item.isTexture) target.add(item);
+            }
+          }
+        }
+      }
+    });
+  }
+
   /** Releases every finished asset now and any asset that finishes later. */
   function dispose() {
     if (disposed) return;
@@ -243,5 +319,5 @@ export function createAssetCache({
     latchedIds.clear();
   }
 
-  return { preload, latch, get, status, dispose };
+  return { preload, latch, get, status, unloadTextures, dispose };
 }

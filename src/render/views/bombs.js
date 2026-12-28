@@ -15,6 +15,29 @@ import { listOf, unit, viewResources } from './common.js';
 
 /** Maximum live bombs in a match, used as the InstancedMesh capacity. */
 export const BOMB_INSTANCE_CAPACITY = 48;
+/** Fuse sparks drawn for each bomb whose fuse is at least half burnt. */
+export const FUSE_SPARKS = 4;
+
+const FUSE_SPARK_LIFE_MS = 380;
+const FUSE_SPARK_SIDEWAYS = 0.6;
+
+/**
+ * Small deterministic 0..1 hash used for spark phases and headings.
+ * @param {number} a
+ * @param {number} b
+ * @param {number} [c]
+ * @returns {number}
+ */
+function hash01(a, b, c = 0) {
+  let h = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul((b | 0) + 0x85ebca6b, 0x85ebca77)
+    ^ Math.imul((c | 0) + 0xc2b2ae3d, 0x27d4eb2f);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  h = Math.imul(h, 0x297a2d39);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
 
 /**
  * Physical radius of a BombState, honouring both variant and tier.
@@ -63,6 +86,7 @@ export function createBombsView(ctx) {
   const scratchScale = new THREE.Matrix4();
   const kits = new Map();
   const allMeshes = [];
+  let fuseSparks = null;
   for (const look of BOMB_LOOKS) {
     const kit = createBombKit(look.variant, look.tier, rim);
     const entries = [];
@@ -85,7 +109,7 @@ export function createBombsView(ctx) {
       allMeshes.push(mesh);
       entries.push({ mesh, part });
     }
-    kits.set(look.key, { look, entries, v2: null, v2Material: null });
+    kits.set(look.key, { look, entries, v2: null, v2Material: null, v2Spark: null });
   }
 
   /** Finds the first mesh with an exact name under a scene. */
@@ -95,6 +119,32 @@ export function createBombsView(ctx) {
       if (!found && node && node.isMesh === true && node.name === name) found = node;
     });
     return found;
+  }
+
+  /** Builds the single shared fuse spark mesh once, when a size first swaps to V2. */
+  function ensureFuseSparks() {
+    if (fuseSparks) return fuseSparks;
+    const geometry = new THREE.OctahedronGeometry(1, 0);
+    geometry.name = 'bombGeo:fuseSparks';
+    res.addGeometry(geometry);
+    const material = new THREE.MeshBasicMaterial({
+      color: '#FFD98A', fog: false, toneMapped: false,
+    });
+    material.name = 'bombMat:fuseSparks';
+    res.addMaterial(material);
+    const mesh = new THREE.InstancedMesh(
+      geometry, material, BOMB_INSTANCE_CAPACITY * FUSE_SPARKS,
+    );
+    mesh.name = 'bomb:fuseSparks';
+    mesh.userData = { type: 'fuseSparks' };
+    mesh.count = 0;
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    root.add(mesh);
+    allMeshes.push(mesh);
+    fuseSparks = { mesh, geometry, material };
+    return fuseSparks;
   }
 
   /**
@@ -162,6 +212,8 @@ export function createBombsView(ctx) {
       v2Entries.push({ mesh, part: partInfo, matrixWorld: node.matrixWorld.clone() });
     }
     kit.v2 = v2Entries;
+    kit.v2Spark = v2Entries.find((entry) => entry.part.name === 'spark') ?? null;
+    ensureFuseSparks();
     return true;
   }
 
@@ -258,6 +310,8 @@ export function createBombsView(ctx) {
 
     shadowIdsCurr.length = 0;
     let activeBombs = 0;
+    let sparkCount = 0;
+    const sparkCapacity = BOMB_INSTANCE_CAPACITY * FUSE_SPARKS;
     rings.begin();
 
     for (let i = 0; i < bombs.length; i++) {
@@ -318,6 +372,37 @@ export function createBombsView(ctx) {
         mesh.visible = true;
       }
 
+      // Fuse sparks live only on bombs actually drawn with V2 parts and not
+      // while carried or removed. Every value is a closed form of clockMs.
+      const carriedOut = bomb.phase === 'carried' || bomb.carrierId != null;
+      if (fuseSparks && kit.v2Spark && !reducedMotion && !carriedOut) {
+        const count = heat < 0.5 ? 2 : FUSE_SPARKS;
+        const sparkMatrix = kit.v2Spark.matrixWorld;
+        const tipX = x + sparkMatrix.elements[12] * drawScale;
+        const tipY = y + sparkMatrix.elements[13] * drawScale;
+        const tipZ = z + sparkMatrix.elements[14] * drawScale;
+        const baseSize = 0.03 + 0.05 * radius;
+        const id = Number.isFinite(bomb.id) ? bomb.id | 0 : 0;
+        const mesh = fuseSparks.mesh;
+        for (let k = 0; k < count && sparkCount < sparkCapacity; k++) {
+          const phase = hash01(id, k, 7) * FUSE_SPARK_LIFE_MS;
+          const ageMs = (clockMs + phase) % FUSE_SPARK_LIFE_MS;
+          const t = ageMs / FUSE_SPARK_LIFE_MS;
+          const angle = hash01(id, k, 23) * Math.PI * 2;
+          const sideways = FUSE_SPARK_SIDEWAYS * radius * t;
+          dummy.position.set(
+            tipX + Math.cos(angle) * sideways,
+            tipY + radius * (0.9 * t - 1.1 * t * t),
+            tipZ + Math.sin(angle) * sideways,
+          );
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(baseSize * (1 - t));
+          dummy.updateMatrix();
+          mesh.setMatrixAt(sparkCount, dummy.matrix);
+          sparkCount += 1;
+        }
+      }
+
       if (shadows?.project) {
         shadowIdsCurr.push(bomb.id);
         shadows.project(`bomb:${bomb.id}`, { x, y, z }, radius, { source: 'bomb', fromY: y });
@@ -341,6 +426,10 @@ export function createBombsView(ctx) {
       rings.addDanger(activeFloors, dangerRecord);
     }
 
+    if (fuseSparks) {
+      fuseSparks.mesh.count = sparkCount;
+      fuseSparks.mesh.visible = sparkCount > 0;
+    }
     rings.end();
 
     // Hide decals for bombs that left this frame, even when no shadow endFrame runs.
@@ -377,6 +466,11 @@ export function createBombsView(ctx) {
     for (let i = 0; i < allMeshes.length; i++) allMeshes[i].dispose();
     if (root.parent) root.parent.remove(root);
     root.clear();
+    if (fuseSparks) {
+      res.releaseGeometry(fuseSparks.geometry);
+      res.releaseMaterial(fuseSparks.material);
+      fuseSparks = null;
+    }
     for (const kit of kits.values()) {
       for (const entry of kit.entries) {
         res.releaseGeometry(entry.part.geometry);

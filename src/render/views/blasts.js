@@ -6,6 +6,7 @@ import { liveSolidBoxes } from '../../contracts/types.js';
 import { createPlasmaBatch, plasmaLook } from '../../art/shaders/plasma.js';
 import { createRingBatch, floorsOf } from '../../art/shaders/shockring.js';
 import { createVfx } from '../../art/vfx.js';
+import { assetsOf } from '../assets/index.js';
 import { viewResources } from './common.js';
 
 /** Fixed blast record pool, matching BLAST.maxActive. */
@@ -97,6 +98,9 @@ export function createBlastsView(ctx) {
   function load(arena, _theme) {
     clearBlasts();
     vfx.reset();
+    const assets = assetsOf(scene);
+    const tier1 = assets && typeof assets.get === 'function' ? assets.get('bomb.tier1') : null;
+    vfx.setSoft(Boolean(tier1 && tier1.scene));
     plasma.begin();
     plasma.end();
     rings.begin();

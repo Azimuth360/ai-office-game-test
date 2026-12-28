@@ -3,6 +3,7 @@
 // camera distance every frame so it stays well outside the playable diorama.
 import * as THREE from 'three';
 import { getTheme } from '../art/themes.js';
+import { lightFor } from './light-art.js';
 
 /** Minimum distance from the camera focus to the start of fog. */
 export const FOG_BEYOND_FOCUS = 15;
@@ -10,6 +11,8 @@ export const FOG_BEYOND_FOCUS = 15;
 export const FOG_RANGE = 110;
 /** Shadow map resolution, fixed by the rendering budget. */
 export const SHADOW_MAP_SIZE = 1024;
+/** Shadow map resolution while the Version 2 environment light is on. */
+export const SHADOW_MAP_SIZE_V2 = 2048;
 
 /** Largest horizontal distance from the camera focus the shadow camera must hold. */
 export const SHADOW_REGION_RADIUS = 26;
@@ -61,6 +64,35 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
   let currentTheme = theme;
   let reduced = reducedMotion === true;
 
+  /**
+   * Applies the V2 arena look while the environment is set, or restores the V1
+   * levels. Also resizes the key shadow map, dropping the old one so three
+   * allocates a map at the new size.
+   */
+  function applyLight() {
+    const v2 = Boolean(scene.environment);
+    let mapSize = SHADOW_MAP_SIZE;
+    if (v2) {
+      const look = lightFor(currentTheme);
+      scene.environmentIntensity = look.environment;
+      scene.environmentRotation.y = look.turn;
+      hemisphere.intensity = look.hemisphere;
+      keyLight.intensity = look.key;
+      mapSize = SHADOW_MAP_SIZE_V2;
+    } else {
+      scene.environmentIntensity = 1;
+      scene.environmentRotation.y = 0;
+      hemisphere.intensity = 1.15;
+      keyLight.intensity = 2.2;
+    }
+    if (keyLight.shadow.mapSize.x === mapSize && keyLight.shadow.mapSize.y === mapSize) return;
+    keyLight.shadow.mapSize.set(mapSize, mapSize);
+    if (keyLight.shadow.map) {
+      keyLight.shadow.map.dispose();
+      keyLight.shadow.map = null;
+    }
+  }
+
   /** Applies a theme's sky, fog and light colours. @param {object} nextTheme */
   function setTheme(nextTheme) {
     if (!nextTheme) return;
@@ -70,6 +102,7 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
     hemisphere.groundColor.set(nextTheme.ground);
     keyLight.color.set(nextTheme.keyLight);
     fog.color.set(nextTheme.fog);
+    applyLight();
   }
 
   /**
@@ -103,15 +136,8 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
    * @param {object|null} texture
    */
   function setEnvironment(texture) {
-    if (texture) {
-      scene.environment = texture;
-      scene.environmentIntensity = 0.3;
-      hemisphere.intensity = 0.4;
-    } else {
-      scene.environment = null;
-      scene.environmentIntensity = 1;
-      hemisphere.intensity = 1.15;
-    }
+    scene.environment = texture ?? null;
+    applyLight();
   }
 
   function dispose() {

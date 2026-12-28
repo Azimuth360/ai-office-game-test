@@ -31,7 +31,7 @@ const TRIANGLES = {
   cinderkettle: 9208,
   nullspire: 6092,
   wickwell: 14117,
-  clockloft: 12490,
+  clockloft: 12634,
 };
 const PIVOTS = {
   tidelock: [0, 0.5, -17.35],
@@ -332,10 +332,14 @@ test('the five arenas show a V2 backdrop with shared asset resources, 4 calls an
     near(pivot.position.z, PIVOTS[id][2], `${id}: pivot z`, 1e-3);
 
     const visible = visibleMeshes(root);
-    assert.equal(visible.length, 4, `${id}: four backdrop meshes`);
+    const expectedMeshCount = id === 'clockloft' ? 5 : 4;
+    assert.equal(visible.length, expectedMeshCount, `${id}: backdrop mesh count`);
+    const expectedNames = ['far', 'left', 'move', 'right']
+      .map((part) => `backdrop:${id}:${part}`);
+    if (id === 'clockloft') expectedNames.push('backdrop:clockloft:shafts');
     assert.deepEqual(
       visible.map((mesh) => String(mesh.name)).sort(),
-      ['far', 'left', 'move', 'right'].map((part) => `backdrop:${id}:${part}`).sort(),
+      expectedNames.sort(),
       `${id}: backdrop mesh names`,
     );
     for (const part of ['far', 'left', 'right', 'move']) {
@@ -362,9 +366,10 @@ test('the five arenas show a V2 backdrop with shared asset resources, 4 calls an
     });
     assert.equal(leaked, 0, `${id}: cache nodes never enter the scene`);
 
-    assert.equal(countDrawCalls(root), 4, `${id}: four draw calls`);
+    const expectedCalls = id === 'clockloft' ? 5 : 4;
+    assert.equal(countDrawCalls(root), expectedCalls, `${id}: draw calls`);
     assert.equal(countShadowDrawCalls(root), 0, `${id}: no shadow calls`);
-    assert.equal(countTotalCalls(root), 4, `${id}: four total calls`);
+    assert.equal(countTotalCalls(root), expectedCalls, `${id}: total calls`);
     assert.equal(triangleCount(visible), TRIANGLES[id], `${id}: triangle count`);
     assert.ok(triangleCount(visible) <= 25000, `${id}: at most 25,000 triangles`);
 

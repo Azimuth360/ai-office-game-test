@@ -93,6 +93,13 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
   const dummy = new THREE.Object3D();
   const tempColor = new THREE.Color();
   const white = new THREE.Color('#FFFFFF');
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  const flightDir = new THREE.Vector3();
+  const flightQuat = new THREE.Quaternion();
+  let soft = false;
+  let softBuilt = false;
+  let softSmokeMaterial = null;
+  let softScorchGeometry = null;
   const smokeGeometry = ownGeometry(new THREE.IcosahedronGeometry(1, 1));
   const smokeMaterial = ownMaterial(new THREE.MeshBasicMaterial({
     color: '#FFFFFF', transparent: true, opacity: 0.5, depthWrite: false, fog: false,
@@ -148,7 +155,8 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
     mesh.userData = { type: 'vfx', kind: 'scorch', active: false, radius: 0, floorY: 0, blastId: null };
     scorchGroup.add(mesh);
     scorchSlots.push({
-      mesh, material, active: false, ageMs: 0, lifeMs: SCORCH_LIFE_MS,
+      mesh, material, v1Material: material, softMaterial: null,
+      active: false, ageMs: 0, lifeMs: SCORCH_LIFE_MS,
       x: 0, y: 0, z: 0, radius: 0, blastId: null,
     });
   }
@@ -178,7 +186,7 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
   // Fixed records for every pool.
   const makeSmoke = () => ({
     active: false, ageMs: 0, lifeMs: SMOKE_LIFE_MS, x: 0, y: 0, z: 0,
-    vx: 0, vy: 0, vz: 0, size: 0.1, seed: 0,
+    vx: 0, vy: 0, vz: 0, size: 0.1, seed: 0, cx: 0, cz: 0, radius: 0,
   });
   const makeEmber = () => ({
     active: false, ageMs: 0, lifeMs: EMBER_LIFE_MS, x: 0, y: 0, z: 0,
@@ -224,6 +232,9 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
       slot.vz = Math.sin(angle) * radial * 1.4;
       slot.size = R * (0.2 + 0.12 * hash01(key, 6, size)) * (size === 0 ? 0.8 : 1);
       slot.seed = hash01(key, 7, size);
+      slot.cx = blast.x;
+      slot.cz = blast.z;
+      slot.radius = R;
     }
   }
 
@@ -317,6 +328,81 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
     }
   }
 
+  /** Builds the soft-look materials and scorch geometry once, on the first V2 arena. */
+  function buildSoftAssets() {
+    if (softBuilt) return;
+    softBuilt = true;
+    softSmokeMaterial = ownMaterial(new THREE.MeshBasicMaterial({
+      color: '#FFFFFF', transparent: true, opacity: 0.62, depthWrite: false, fog: false,
+    }));
+    softSmokeMaterial.name = 'vfx:smoke:soft';
+    softSmokeMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>',
+          '#include <common>\nvarying float vFrUp;\nvarying float vFrFacing;')
+        .replace('#include <project_vertex>',
+          '#include <project_vertex>\n\tvec3 frWorld = normalize(mat3(instanceMatrix) * position);\n\tvFrUp = frWorld.y;\n\tvFrFacing = abs(dot(normalize(normalMatrix * frWorld), normalize(-mvPosition.xyz)));');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>',
+          '#include <common>\nvarying float vFrUp;\nvarying float vFrFacing;')
+        .replace('#include <color_fragment>',
+          '#include <color_fragment>\n\tdiffuseColor.rgb *= 0.86 + 0.14 * vFrUp;\n\tdiffuseColor.a *= smoothstep(0.05, 0.85, vFrFacing);');
+    };
+    softSmokeMaterial.customProgramCacheKey = () => 'fr-vfx-soft-smoke';
+
+    const geometry = new THREE.RingGeometry(0, 1, 24, 5);
+    geometry.rotateX(-Math.PI / 2);
+    const position = geometry.getAttribute('position');
+    const colors = new Float32Array(position.count * 4);
+    for (let i = 0; i < position.count; i++) {
+      const t = clamp01(Math.hypot(position.getX(i), position.getZ(i)));
+      const at = i * 4;
+      colors[at] = 1;
+      colors[at + 1] = 1;
+      colors[at + 2] = 1;
+      colors[at + 3] = 1 - t * t * t;
+    }
+    const colorAttribute = new THREE.BufferAttribute(colors, 4);
+    colorAttribute.needsUpdate = true;
+    geometry.setAttribute('color', colorAttribute);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    softScorchGeometry = ownGeometry(geometry);
+    for (let i = 0; i < scorchSlots.length; i++) {
+      const material = ownMaterial(new THREE.MeshBasicMaterial({
+        color: '#171017', transparent: true, opacity: 0, depthWrite: false, fog: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexColors: true,
+      }));
+      material.name = `vfx:scorch:soft:${i}`;
+      scorchSlots[i].softMaterial = material;
+    }
+  }
+
+  /** Points the shared meshes at the soft or V1 materials and geometry. */
+  function applyLook() {
+    smokeMesh.material = soft ? softSmokeMaterial : smokeMaterial;
+    for (let i = 0; i < scorchSlots.length; i++) {
+      const slot = scorchSlots[i];
+      slot.mesh.geometry = soft ? softScorchGeometry : scorchGeometry;
+      slot.material = soft ? slot.softMaterial : slot.v1Material;
+      // sync() fades slot.material, so the mesh must draw that same material.
+      slot.mesh.material = slot.material;
+    }
+  }
+
+  /**
+   * Turns the V2 soft look on or off. The soft parts are built on the first
+   * true call and kept until dispose; V1 never builds them.
+   * @param {boolean} on
+   */
+  function setSoft(on) {
+    if (disposed) return;
+    const want = on === true;
+    if (want && !softBuilt) buildSoftAssets();
+    soft = want && softBuilt;
+    applyLook();
+  }
+
   /**
    * Spawns the effects for one blast event. `blast` is read, never kept or
    * modified. `floors` is the cached ring-floor list for scorch placement.
@@ -375,13 +461,25 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
       const p = clamp01(slot.ageMs / slot.lifeMs);
       const seconds = slot.ageMs / 1000;
       const grow = (0.4 + 1.2 * p) * Math.min(1, (1 - p) * 4);
-      dummy.position.set(
-        slot.x + slot.vx * seconds,
-        slot.y + slot.vy * seconds,
-        slot.z + slot.vz * seconds,
-      );
-      dummy.rotation.set(slot.seed * 3.1 + seconds * 0.8, slot.seed * 5.3, slot.seed * 1.7);
-      dummy.scale.setScalar(Math.max(0.0001, slot.size * grow));
+      const drawnSize = Math.max(0.0001, slot.size * grow);
+      let px = slot.x + slot.vx * seconds;
+      const py = slot.y + slot.vy * seconds;
+      let pz = slot.z + slot.vz * seconds;
+      if (soft) {
+        const dx = px - slot.cx;
+        const dz = pz - slot.cz;
+        const dist = Math.hypot(dx, dz);
+        if (dist + drawnSize > slot.radius) {
+          const maxDist = Math.max(0, slot.radius - drawnSize);
+          const k = dist > 0 ? maxDist / dist : 0;
+          px = slot.cx + dx * k;
+          pz = slot.cz + dz * k;
+        }
+      }
+      dummy.position.set(px, py, pz);
+      if (soft && reduced) dummy.rotation.set(0, 0, 0);
+      else dummy.rotation.set(slot.seed * 3.1 + seconds * 0.8, slot.seed * 5.3, slot.seed * 1.7);
+      dummy.scale.setScalar(drawnSize);
       dummy.updateMatrix();
       smokeMesh.setMatrixAt(smokeCount, dummy.matrix);
       tempColor.lerpColors(SMOKE_WARM, SMOKE_COLD, p);
@@ -407,9 +505,21 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
         slot.y + lift,
         slot.z + slot.vz * seconds,
       );
-      dummy.rotation.set(seconds * 4, slot.seed * 6, seconds * 2.5);
       const shrink = Math.max(0.0001, slot.size * (1 - p));
-      dummy.scale.setScalar(shrink);
+      if (soft && !reduced) {
+        flightDir.set(slot.vx, slot.vy - 4.8 * seconds, slot.vz);
+        if (flightDir.lengthSq() > 0) {
+          flightDir.normalize();
+          flightQuat.setFromUnitVectors(upAxis, flightDir);
+          dummy.quaternion.copy(flightQuat);
+        } else {
+          dummy.quaternion.identity();
+        }
+        dummy.scale.set(shrink * 0.7, shrink * 2.6, shrink * 0.7);
+      } else {
+        dummy.rotation.set(seconds * 4, slot.seed * 6, seconds * 2.5);
+        dummy.scale.setScalar(shrink);
+      }
       dummy.updateMatrix();
       emberMesh.setMatrixAt(emberCount, dummy.matrix);
       tempColor.lerpColors(EMBER_HOT, EMBER_COOL, p);
@@ -487,6 +597,8 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
       slot.active = false;
       slot.ageMs = 0;
       slot.mesh.visible = false;
+      slot.v1Material.opacity = 0;
+      if (slot.softMaterial) slot.softMaterial.opacity = 0;
       slot.material.opacity = 0;
       const data = slot.mesh.userData;
       data.active = false;
@@ -544,6 +656,8 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
     }
     geometries.length = 0;
     materials.length = 0;
+    softSmokeMaterial = null;
+    softScorchGeometry = null;
     scorchSlots.length = 0;
     smoke.length = 0;
     embers.length = 0;
@@ -552,7 +666,7 @@ export function createVfx({ tracker = null, res = null, reducedMotion = false } 
   }
 
   return {
-    root, spawnBlast, update, sync, reset, setReducedMotion, counts, dispose,
+    root, spawnBlast, update, sync, reset, setReducedMotion, setSoft, counts, dispose,
     get frameMs() { return frameMs; },
     smokeMesh, emberMesh, scorchGroup, tetherLine,
   };

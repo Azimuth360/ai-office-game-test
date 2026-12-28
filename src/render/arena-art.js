@@ -15,6 +15,108 @@ export const ART_MIN_CELL = 1;
 /** Floor top sits 0.01 m above the V1 slab surface. */
 export const ART_FLOOR_LIFT = 0.01;
 
+/** Linear luminance weights used by the floor tone curve. */
+const TONE_LUMA = Object.freeze([0.2126, 0.7152, 0.0722]);
+/** Shader chunk the floor tone arithmetic is inserted after. */
+const MAP_FRAGMENT = '#include <map_fragment>';
+/** Fragment declarations for the floor tone uniforms. */
+const TONE_UNIFORMS = [
+  'uniform vec3 uFloorToneMean;',
+  'uniform float uFloorToneGain;',
+  'uniform float uFloorToneLow;',
+  'uniform float uFloorToneHigh;',
+  '',
+].join('\n');
+/** Fragment code applying the same floor tone arithmetic as toneFloor. */
+const TONE_CODE = [
+  '{',
+  '  vec3 floorToneOff = diffuseColor.rgb - uFloorToneMean;',
+  '  float floorToneLuma = dot(floorToneOff, vec3(0.2126, 0.7152, 0.0722));',
+  '  float floorToneT = smoothstep(-0.02, 0.02, floorToneLuma);',
+  '  float floorToneK = uFloorToneLow + (uFloorToneHigh - uFloorToneLow) * floorToneT;',
+  '  diffuseColor.rgb = max(vec3(0.0), '
+    + 'uFloorToneMean * uFloorToneGain + floorToneOff * floorToneK);',
+  '}',
+  '',
+].join('\n');
+
+/**
+ * Per-arena floor tone settings. Arenas not listed keep the asset floor as is.
+ */
+export const FLOOR_TONE = Object.freeze({
+  tidelock: Object.freeze({ gain: 0.98, low: 0.8, high: 0.35 }),
+  wickwell: Object.freeze({ gain: 1, low: 0.55, high: 0.45 }),
+});
+
+/**
+ * Smoothstep helper for the floor tone curve.
+ * @param {number} edge0
+ * @param {number} edge1
+ * @param {number} value
+ * @returns {number}
+ */
+function smoothstep(edge0, edge1, value) {
+  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Tones one linear floor colour toward or away from its mean: dark pixels move
+ * toward the mean when low < high, so bright highlights and deep joints stay
+ * calmer while the tile still reads as the theme colour.
+ * @param {number[]} rgb linear RGB
+ * @param {number[]} mean linear RGB of the theme's floorA
+ * @param {{ gain: number, low: number, high: number }} tone
+ * @returns {number[]}
+ */
+export function toneFloor(rgb, mean, tone) {
+  const off = [rgb[0] - mean[0], rgb[1] - mean[1], rgb[2] - mean[2]];
+  const luma = off[0] * TONE_LUMA[0] + off[1] * TONE_LUMA[1] + off[2] * TONE_LUMA[2];
+  const t = smoothstep(-0.02, 0.02, luma);
+  const k = tone.low + (tone.high - tone.low) * t;
+  return [
+    Math.max(0, mean[0] * tone.gain + off[0] * k),
+    Math.max(0, mean[1] * tone.gain + off[1] * k),
+    Math.max(0, mean[2] * tone.gain + off[2] * k),
+  ];
+}
+
+/**
+ * Inserts the floor tone arithmetic after the map fragment chunk, if present.
+ * @param {string} fragmentShader
+ * @returns {string}
+ */
+function toneFragmentShader(fragmentShader) {
+  if (typeof fragmentShader !== 'string' || !fragmentShader.includes(MAP_FRAGMENT)) {
+    return fragmentShader;
+  }
+  const withCode = fragmentShader.replace(MAP_FRAGMENT, `${MAP_FRAGMENT}\n${TONE_CODE}`);
+  return `${TONE_UNIFORMS}${withCode}`;
+}
+
+/**
+ * Clones an asset floor material to tone its base colour after the map and
+ * before the instance tint. Textures stay shared with the asset.
+ * @param {object} source asset material
+ * @param {number[]} mean linear RGB of the theme's floorA
+ * @param {{ gain: number, low: number, high: number }} tone
+ * @returns {object}
+ */
+function createFloorMaterial(source, mean, tone) {
+  const material = source.clone();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFloorToneMean = {
+      value: new THREE.Vector3(mean[0], mean[1], mean[2]),
+    };
+    shader.uniforms.uFloorToneGain = { value: tone.gain };
+    shader.uniforms.uFloorToneLow = { value: tone.low };
+    shader.uniforms.uFloorToneHigh = { value: tone.high };
+    shader.fragmentShader = toneFragmentShader(shader.fragmentShader);
+  };
+  material.customProgramCacheKey = () => `arenaFloorTone:${tone.gain}:${tone.low}:${tone.high}`;
+  return material;
+}
+
 /** Frozen floor and wall asset ids and mesh names for every arena with surfaces. */
 export const ARENA_SURFACES = Object.freeze({
   mossgear: Object.freeze({
@@ -159,10 +261,16 @@ export function createArenaArt(arena, assets, theme = null) {
   const floorName = `${id}Floor`;
   const wallName = `${id}Wall`;
   const dummy = new THREE.Object3D();
+  const tone = FLOOR_TONE[id] ?? null;
+  const mean = [colorA.r, colorA.g, colorA.b];
+  let floorMaterial = null;
   let floor = null;
   if (floorInstances.length > 0) {
+    if (tone && typeof floorNode.material.clone === 'function') {
+      floorMaterial = createFloorMaterial(floorNode.material, mean, tone);
+    }
     floor = new THREE.InstancedMesh(
-      floorNode.geometry, floorNode.material, floorInstances.length,
+      floorNode.geometry, floorMaterial ?? floorNode.material, floorInstances.length,
     );
     floor.name = floorName;
     floor.count = floorInstances.length;
@@ -223,6 +331,7 @@ export function createArenaArt(arena, assets, theme = null) {
         if (mesh.parent) mesh.parent.remove(mesh);
         if (typeof mesh.dispose === 'function') mesh.dispose();
       }
+      if (floorMaterial) floorMaterial.dispose();
     },
   };
 }

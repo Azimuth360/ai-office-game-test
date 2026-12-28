@@ -451,6 +451,7 @@ export function createHazardsView(ctx) {
         if (!material) continue;
         material.map = padArt.material.map;
         material.normalMap = padArt.material.normalMap;
+        material.normalScale.copy(padArt.material.normalScale);
       }
     }
 

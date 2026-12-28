@@ -35,31 +35,37 @@ const DYNAMIC_PROP_MESH_LIMIT = 8;
 const PROP_KIND_INDEX = Object.freeze(
   Object.fromEntries(Object.keys(PROPS).map((kind, index) => [kind, index])),
 );
-/** Frozen pillar kits per arena: asset id, mesh name and centred size in metres. */
+/** Frozen pillar kits per arena: asset id, mesh name, size in metres and shard finish. */
 const PILLAR_KITS = Object.freeze({
   mossgear: Object.freeze({
     asset: 'mossgear.pillar', mesh: 'SM_Mossgear_Pillar',
     size: Object.freeze({ x: 0.8, y: 3, z: 0.8 }),
+    shard: Object.freeze({ color: '#829881', roughness: 0.7, metalness: 0.1 }),
   }),
   tidelock: Object.freeze({
     asset: 'tidelock.kit', mesh: 'SM_Tidelock_Pillar',
     size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+    shard: Object.freeze({ color: '#D1E1E6', roughness: 0.45, metalness: 0 }),
   }),
   cinderkettle: Object.freeze({
     asset: 'cinderkettle.kit', mesh: 'SM_Cinderkettle_Pillar',
     size: Object.freeze({ x: 2, y: 1.5, z: 0.6 }),
+    shard: Object.freeze({ color: '#745C5F', roughness: 0.55, metalness: 0.4 }),
   }),
   nullspire: Object.freeze({
     asset: 'nullspire.kit', mesh: 'SM_Nullspire_Pillar',
     size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+    shard: Object.freeze({ color: '#3E5170', roughness: 0.6, metalness: 0.1 }),
   }),
   wickwell: Object.freeze({
     asset: 'wickwell.kit', mesh: 'SM_Wickwell_Pillar',
     size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+    shard: Object.freeze({ color: '#DBC8A7', roughness: 0.7, metalness: 0 }),
   }),
   clockloft: Object.freeze({
     asset: 'clockloft.kit', mesh: 'SM_Clockloft_Pillar',
     size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+    shard: Object.freeze({ color: '#A67A40', roughness: 0.5, metalness: 0.4 }),
   }),
 });
 /** Mesh names of the three prop kinds inside props.web.glb. */
@@ -850,6 +856,7 @@ export function createDestructionView(ctx) {
     if (propArt) {
       batchArmedMaterial.map = propArt.material.map;
       batchArmedMaterial.normalMap = propArt.material.normalMap;
+      batchArmedMaterial.normalScale.copy(propArt.material.normalScale);
     }
     const batchPrimedMaterial = ownMaterial(new THREE.MeshStandardMaterial({
       color: '#FFFFFF', vertexColors: true, roughness: 0.34, metalness: 0.3,
@@ -1155,6 +1162,11 @@ export function createDestructionView(ctx) {
         }
       }
     }
+    if (pillarArt) {
+      heavySolidMaterial.color.set(pillarKit.shard.color);
+      heavySolidMaterial.roughness = pillarKit.shard.roughness;
+      heavySolidMaterial.metalness = pillarKit.shard.metalness;
+    }
 
     const propMaterials = {};
     for (const kind of Object.keys(PROPS)) {
@@ -1164,6 +1176,7 @@ export function createDestructionView(ctx) {
       if (propArt) {
         pair.armed.map = propArt.material.map;
         pair.armed.normalMap = propArt.material.normalMap;
+        pair.armed.normalScale.copy(propArt.material.normalScale);
       }
       const base = Number.isFinite(pair.primed.emissiveIntensity) ? pair.primed.emissiveIntensity : 1;
       pair.primed.userData = { ...pair.primed.userData, baseEmissive: base };

@@ -7,6 +7,8 @@ import { createResourceTracker, resourcesOf } from './resources.js';
 
 export const SHADOW_POOL_SIZE = 64;
 export const SHADOW_OPACITY = 0.38;
+/** Opacity multiplier for the soft V2 disc, whose edge fades to transparent. */
+export const SOFT_OPACITY_SCALE = 1.6;
 export const SHADOW_LIFT = 0.02;
 
 /**
@@ -34,6 +36,7 @@ export function createShadows({ scene = null, textures = null, tracker = null, r
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   res?.addGeometry?.(geometry);
+  let softGeometry = null;
 
   /** @type {{mesh: THREE.Mesh, material: THREE.MeshBasicMaterial, key: string|null,
    *   lastFrame: number, active: boolean}[]} */
@@ -91,9 +94,39 @@ export function createShadows({ scene = null, textures = null, tracker = null, r
 
   /** Sets the current arena for ground queries. @param {object|null} nextArena */
   function loadArena(nextArena) {
+    if (!softGeometry && scene && scene.environment) buildSoftDisc();
     arena = nextArena ?? null;
     for (const slot of slots) deactivate(slot);
     syncStats();
+  }
+
+  /**
+   * Builds the soft V2 contact disc once and shares it across the pool. The
+   * vertex alpha is 1 at the centre and 0 at radius 1, so a decal never covers
+   * more floor than the V1 disc. The environment map or scene may be absent.
+   */
+  function buildSoftDisc() {
+    const soft = new THREE.RingGeometry(0, 1, 24, 6);
+    soft.rotateX(-Math.PI / 2);
+    const position = soft.getAttribute('position');
+    const colors = new Float32Array(position.count * 4);
+    for (let i = 0; i < position.count; i++) {
+      const t = Math.min(1, Math.hypot(position.getX(i), position.getZ(i)));
+      colors[i * 4] = 1;
+      colors[i * 4 + 1] = 1;
+      colors[i * 4 + 2] = 1;
+      colors[i * 4 + 3] = (1 - t * t) ** 1.2;
+    }
+    soft.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+    soft.computeBoundingBox();
+    soft.computeBoundingSphere();
+    res?.addGeometry?.(soft);
+    softGeometry = soft;
+    for (const slot of slots) {
+      slot.mesh.geometry = soft;
+      slot.material.vertexColors = true;
+      slot.material.needsUpdate = true;
+    }
   }
 
   function findSlot(key) {
@@ -134,7 +167,8 @@ export function createShadows({ scene = null, textures = null, tracker = null, r
     }
     const height = Math.max(0, y - ground);
     const widthScale = r * (1 + height * (reduced ? 0.1 : 0.16));
-    const opacity = SHADOW_OPACITY * Math.max(0.18, 1 - height * 0.12);
+    const baseOpacity = SHADOW_OPACITY * Math.max(0.18, 1 - height * 0.12);
+    const opacity = softGeometry ? baseOpacity * SOFT_OPACITY_SCALE : baseOpacity;
     if (slot.key !== null && slot.key !== key && byKey.get(slot.key) === slot) byKey.delete(slot.key);
     if (!slot.active) {
       active += 1;
@@ -174,6 +208,7 @@ export function createShadows({ scene = null, textures = null, tracker = null, r
     root.clear();
     byKey.clear();
     res?.releaseGeometry?.(geometry);
+    if (softGeometry) res?.releaseGeometry?.(softGeometry);
     for (const slot of slots) res?.releaseMaterial?.(slot.material);
     slots.length = 0;
     active = 0;

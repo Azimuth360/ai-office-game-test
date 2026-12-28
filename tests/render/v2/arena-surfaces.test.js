@@ -274,7 +274,12 @@ test('the five arenas draw floors and walls from their arena kits', async () => 
     assert.ok(floorNode, `${id}: floor asset mesh`);
     assert.ok(wallNode, `${id}: wall asset mesh`);
     assertSame(floorMesh.geometry, floorNode.geometry, `${id}: floor geometry is asset own`);
-    assertSame(floorMesh.material, floorNode.material, `${id}: floor material is asset own`);
+    if (id === 'tidelock' || id === 'wickwell') {
+      assert.ok(floorMesh.material !== floorNode.material,
+        `${id}: floor material is a tone clone`);
+    } else {
+      assertSame(floorMesh.material, floorNode.material, `${id}: floor material is asset own`);
+    }
     assertSame(wallMesh.geometry, wallNode.geometry, `${id}: wall geometry is asset own`);
     assertSame(wallMesh.material, wallNode.material, `${id}: wall material is asset own`);
 

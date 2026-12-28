@@ -22,6 +22,63 @@ const BACKDROP_ART = Object.freeze({
 const TAU = Math.PI * 2;
 const MAX_STEP_MS = 100;
 
+/** Light shaft strip layout for Clockloft. */
+const SHAFT_STRIPS = Object.freeze([
+  Object.freeze({ centerTop: -9.5, halfTop: 0.7, halfBottom: 1.5 }),
+  Object.freeze({ centerTop: -2.5, halfTop: 0.9, halfBottom: 1.9 }),
+  Object.freeze({ centerTop: 5.5, halfTop: 0.7, halfBottom: 1.6 }),
+]);
+const SHAFT_TOP_Y = 9;
+const SHAFT_BOTTOM_Y = -0.9;
+const SHAFT_Z_OFFSET = 2.2;
+const SHAFT_ROWS = 4;
+const SHAFT_COLUMNS = 6;
+const SHAFT_DRIFT_X = 2.6;
+
+/**
+ * Builds the three soft light shaft strips in one indexed geometry. The color
+ * attribute is RGBA so the horizontal edges fade to zero alpha.
+ * @param {number} boundsMinZ
+ * @returns {THREE.BufferGeometry}
+ */
+function createShaftsGeometry(boundsMinZ) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const z = boundsMinZ - SHAFT_Z_OFFSET;
+  for (const strip of SHAFT_STRIPS) {
+    const base = positions.length / 3;
+    for (let row = 0; row <= SHAFT_ROWS; row += 1) {
+      const t = row / SHAFT_ROWS;
+      const y = SHAFT_TOP_Y + (SHAFT_BOTTOM_Y - SHAFT_TOP_Y) * t;
+      const centerX = strip.centerTop + SHAFT_DRIFT_X * t;
+      const halfWidth = strip.halfTop + (strip.halfBottom - strip.halfTop) * t;
+      for (let column = 0; column <= SHAFT_COLUMNS; column += 1) {
+        const a = -1 + 2 * (column / SHAFT_COLUMNS);
+        positions.push(centerX + a * halfWidth, y, z);
+        const alpha = (1 - a * a) * Math.sin(Math.PI * (0.12 + 0.8 * t));
+        colors.push(1, 1, 1, alpha);
+      }
+    }
+    for (let row = 0; row < SHAFT_ROWS; row += 1) {
+      for (let column = 0; column < SHAFT_COLUMNS; column += 1) {
+        const topLeft = base + row * (SHAFT_COLUMNS + 1) + column;
+        const topRight = topLeft + 1;
+        const bottomLeft = topLeft + (SHAFT_COLUMNS + 1);
+        const bottomRight = bottomLeft + 1;
+        indices.push(topLeft, topRight, bottomLeft, topRight, bottomRight, bottomLeft);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+  geometry.setIndex(indices);
+  geometry.name = 'backdrop:clockloft:shaftsGeometry';
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 /**
  * Finds the moving pivot and the four named backdrop meshes inside an asset
  * scene. Malformed scenes simply yield missing parts instead of throwing.
@@ -122,6 +179,28 @@ export function createBackdropArt({
   pivot.add(moveMesh);
   root.add(farMesh, leftMesh, rightMesh, pivot);
 
+  let shaftsGeometry = null;
+  let shaftsMaterial = null;
+  if (id === 'clockloft' && Number.isFinite(arena?.boundsMin?.z)) {
+    shaftsGeometry = createShaftsGeometry(arena.boundsMin.z);
+    shaftsMaterial = new THREE.MeshBasicMaterial({
+      color: '#FFF6DE',
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    shaftsMaterial.name = 'backdrop:clockloft:shaftsMaterial';
+    const shafts = new THREE.Mesh(shaftsGeometry, shaftsMaterial);
+    shafts.name = 'backdrop:clockloft:shafts';
+    shafts.renderOrder = 1;
+    shafts.castShadow = false;
+    shafts.receiveShadow = false;
+    root.add(shafts);
+  }
+
   let reduced = reducedMotion === true;
   let disposed = false;
   let seconds = 0;
@@ -163,6 +242,8 @@ export function createBackdropArt({
     pivot.clear();
     root.clear();
     pivot.rotation.z = 0;
+    if (shaftsGeometry) shaftsGeometry.dispose();
+    if (shaftsMaterial) shaftsMaterial.dispose();
   }
 
   return { root, update, setReducedMotion, dispose };

@@ -61,6 +61,9 @@ const VIEW_FACTORIES = Object.freeze([
   ['boss', createBossView],
 ]);
 
+/** Boss assets live in the core group but are only kept while a boss is shown. */
+const BOSS_IDS = Object.freeze(['overwick', 'grandwick', 'kilnmaw']);
+
 /**
  * Creates the renderer. All rendering state is headless-safe: tests inject a
  * fake WebGL renderer through glFactory and run with no DOM.
@@ -168,12 +171,23 @@ export function createRenderer({
     arenaRoot = null;
   }
 
+  function unloadArenaTextures(previousArena, nextArena) {
+    if (!previousArena || !assets || typeof assets.unloadTextures !== 'function') return;
+    const nextId = nextArena ? nextArena.id : null;
+    if (previousArena.id === nextId) return;
+    assets.unloadTextures((entry) => Boolean(entry) && (
+      (nextId !== null && entry.group === nextId)
+      || (entry.group === 'core' && !BOSS_IDS.includes(entry.id))
+    ));
+  }
+
   /**
    * Disposes the previous arena and backdrop, then builds the new arena.
    * @param {object} nextArena  a valid ArenaDef
    */
   function loadArena(nextArena) {
     if (disposed) return;
+    const previousArena = arena;
     if (assets && typeof assets.latch === 'function') assets.latch();
     if (!environmentRequested && assets && typeof assets.status === 'function') {
       const assetStatus = assets.status();
@@ -204,6 +218,7 @@ export function createRenderer({
       }
       hitstop.reset();
       rig.reset(null);
+      unloadArenaTextures(previousArena, null);
       return;
     }
     theme = THEMES[arena.id] ?? getTheme('graybox');
@@ -233,6 +248,7 @@ export function createRenderer({
     // 5. Reset hitstop, then reset the camera rig.
     hitstop.reset();
     rig.reset(arena);
+    unloadArenaTextures(previousArena, arena);
   }
 
   /**
