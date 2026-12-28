@@ -59,6 +59,16 @@ function touchPoint(touch) {
   return { x, y };
 }
 
+function positiveNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
+function finiteNumber(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
 /**
  * Creates the touch device. It listens to touch events only and becomes listed after its first
  * touch. `getTouchLayout` returns drawable positions as fractions of the target size.
@@ -72,6 +82,7 @@ export function createTouchDevice({ target, onMenu = null } = {}) {
   let seen = false;
   let disposed = false;
   let listening = false;
+  let controlsActive = true;
   const listeners = [];
   const activeTouches = new Set();
   const buttonTouches = new Map(); // touch key -> button record
@@ -92,21 +103,29 @@ export function createTouchDevice({ target, onMenu = null } = {}) {
       try {
         const rect = target.getBoundingClientRect();
         if (rect && typeof rect === 'object') {
-          left = typeof rect.left === 'number' ? rect.left : 0;
-          top = typeof rect.top === 'number' ? rect.top : 0;
-          width = typeof rect.width === 'number'
-            ? rect.width
-            : (typeof rect.right === 'number' ? rect.right - left : 0);
-          height = typeof rect.height === 'number'
-            ? rect.height
-            : (typeof rect.bottom === 'number' ? rect.bottom - top : 0);
+          left = finiteNumber(rect.left, 0);
+          top = finiteNumber(rect.top, 0);
+          width = positiveNumber(rect.width)
+            || (typeof rect.right === 'number' ? positiveNumber(rect.right - left) : 0);
+          height = positiveNumber(rect.height)
+            || (typeof rect.bottom === 'number' ? positiveNumber(rect.bottom - top) : 0);
         }
       } catch {
         // Fall through to width/height properties.
       }
     }
-    if (!width) width = Number(target?.clientWidth) || Number(target?.width) || 1;
-    if (!height) height = Number(target?.clientHeight) || Number(target?.height) || 1;
+    if (!width) width = positiveNumber(target?.clientWidth) || positiveNumber(target?.width);
+    if (!height) height = positiveNumber(target?.clientHeight) || positiveNumber(target?.height);
+    if (!width) width = positiveNumber(target?.innerWidth);
+    if (!height) height = positiveNumber(target?.innerHeight);
+    const visual = target?.visualViewport;
+    if (!width) width = positiveNumber(visual?.width);
+    if (!height) height = positiveNumber(visual?.height);
+    const root = typeof globalThis === 'object' ? globalThis : null;
+    if (!width) width = positiveNumber(root?.innerWidth) || positiveNumber(root?.visualViewport?.width);
+    if (!height) height = positiveNumber(root?.innerHeight) || positiveNumber(root?.visualViewport?.height);
+    if (!width) width = 1;
+    if (!height) height = 1;
     return { left, top, width, height };
   }
 
@@ -154,6 +173,7 @@ export function createTouchDevice({ target, onMenu = null } = {}) {
   }
 
   function pressButton(button) {
+    if (!controlsActive) return;
     const count = buttonTouchCounts.get(button.id) ?? 0;
     buttonTouchCounts.set(button.id, count + 1);
     if (count === 0) {
@@ -245,20 +265,21 @@ export function createTouchDevice({ target, onMenu = null } = {}) {
   function onTouchStart(event) {
     if (disposed) return;
     seen = true;
+    if (!controlsActive) return;
     let changed = touchList(event, 'changedTouches');
     if (!changed.length) changed = touchList(event, 'touches');
     changed.forEach((touch, index) => startTouch(touch, index));
   }
 
   function onTouchMove(event) {
-    if (disposed) return;
+    if (disposed || !controlsActive) return;
     const changed = touchList(event, 'changedTouches');
     const list = changed.length ? changed : touchList(event, 'touches');
     list.forEach((touch, index) => moveTouch(touch, index));
   }
 
   function onTouchEnd(event, cancelled = false) {
-    if (disposed) return;
+    if (disposed || !controlsActive) return;
     const changed = touchList(event, 'changedTouches');
     if (changed.length) {
       changed.forEach((touch, index) => endTouch(touch, index));
@@ -309,6 +330,7 @@ export function createTouchDevice({ target, onMenu = null } = {}) {
   }
 
   function sampleFrame() {
+    if (!controlsActive) return createInputFrame();
     const frame = createInputFrame({
       moveX: stickMoveX, moveZ: stickMoveZ, held: heldButtons(), pressed: pendingPressed,
     });
@@ -364,6 +386,21 @@ export function createTouchDevice({ target, onMenu = null } = {}) {
     return !disposed && seen;
   }
 
+  /**
+   * Enables or disables gameplay touches. While disabled, touches still count for the
+   * "first touch happened" state but never move the stick, press buttons or emit menu intents.
+   * Disabling releases every held touch so nothing fires later.
+   *
+   * @param {boolean} active true only while an active match is on the HUD screen
+   * @returns {void}
+   */
+  function setControlsActive(active) {
+    const next = active !== false;
+    if (next === controlsActive) return;
+    controlsActive = next;
+    if (!controlsActive) releaseAll();
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -387,6 +424,7 @@ export function createTouchDevice({ target, onMenu = null } = {}) {
     sampleFrame,
     releaseAll,
     getTouchLayout,
+    setControlsActive,
     isActive,
     isListed,
     dispose,

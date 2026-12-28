@@ -84,6 +84,7 @@ export function createInput({ target, getGamepads, storage } = {}) {
   const deviceMenuQueue = [];
   let disposed = false;
   let globalListening = false;
+  let touchControlsActive = true;
   const globalListeners = [];
 
   assignedHardware.clear();
@@ -422,6 +423,35 @@ export function createInput({ target, getGamepads, storage } = {}) {
     return { stick: { ...TOUCH_LAYOUT.stick }, buttons: TOUCH_LAYOUT.buttons.map((b) => ({ ...b })) };
   }
 
+  /**
+   * Enables or disables touch gameplay controls. Disabling releases held touches and drops
+   * any uncollected touch menu intents so a menu cannot receive them.
+   *
+   * @param {boolean} active true only during an active match on the HUD screen
+   * @returns {void}
+   */
+  function setTouchControlsActive(active) {
+    if (disposed) return;
+    const next = active !== false;
+    if (next === touchControlsActive) return;
+    touchControlsActive = next;
+    if (typeof touch.setControlsActive === 'function') touch.setControlsActive(next);
+    if (!next && deviceMenuQueue.length > 0) {
+      const keepTagged = [];
+      const keepPlain = [];
+      for (let index = 0; index < deviceMenuQueue.length; index += 1) {
+        if (deviceMenuQueue[index].deviceId !== 'touch') {
+          keepTagged.push(deviceMenuQueue[index]);
+          keepPlain.push(menuQueue[index]);
+        }
+      }
+      deviceMenuQueue.length = 0;
+      deviceMenuQueue.push(...keepTagged);
+      menuQueue.length = 0;
+      menuQueue.push(...keepPlain);
+    }
+  }
+
   function dispose() {
     if (disposed) return;
     for (const device of devices) device.releaseAll();
@@ -451,6 +481,7 @@ export function createInput({ target, getGamepads, storage } = {}) {
     dispose,
     setKeyboardLayout,
     getTouchLayout,
+    setTouchControlsActive,
   };
   // Keep the flag referenced so static analysis sees it is meaningful state.
   void globalListening;

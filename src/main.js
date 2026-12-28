@@ -12,7 +12,8 @@ import { createLocalTransport, createPressBuffer } from './net/index.js';
 import { createUI } from './ui/index.js';
 import { createAudio } from './audio/index.js';
 import {
-  createBrowserInput, createBrowserRenderer, readLocalSeats, readStorage,
+  createBrowserInput, createBrowserRenderer, createTouchOverlay, readLocalSeats, readStorage,
+  touchControlsActive,
 } from './app/browser.js';
 import { showError } from './app/error-box.js';
 import { createPlay } from './app/play.js';
@@ -144,6 +145,7 @@ function start() {
     window,
     createInput,
   }));
+  if (typeof input.setTouchControlsActive === 'function') input.setTouchControlsActive(false);
 
   let audio = null;
   try {
@@ -245,6 +247,26 @@ function start() {
   }));
   bridge.attach(ui);
 
+  const touchOverlay = createTouchOverlay({
+    document,
+    window,
+    getLayout: () => (typeof input.getTouchLayout === 'function' ? input.getTouchLayout() : null),
+  });
+
+  /**
+   * Gates touch controls and updates the overlay for the current match and screen.
+   *
+   * @param {{render?: boolean}} [options] set render false to only update the input gate
+   * @returns {void}
+   */
+  function syncTouchState({ render = true } = {}) {
+    const matchActive = play.getMatch() !== null;
+    const screen = ui.getScreen();
+    const active = touchControlsActive({ matchActive, screen });
+    if (typeof input.setTouchControlsActive === 'function') input.setTouchControlsActive(active);
+    if (render) touchOverlay.update({ matchActive, screen });
+  }
+
   /** Keeps the drawing buffer matched to the full-window canvas. */
   function resize() {
     const width = canvas.clientWidth || window.innerWidth;
@@ -270,8 +292,10 @@ function start() {
     last = now;
     checkGamepadUnlock();
     try {
+      syncTouchState({ render: false });
       play.advance(dtMs);
       syncCanvas();
+      syncTouchState();
     } catch (error) {
       showError(getErrorBox(), error, TITLE, true);
       return; // stop the animation loop: an error is final

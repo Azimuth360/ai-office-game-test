@@ -1223,6 +1223,70 @@ export function styleText() {
     grid-template-columns: 1fr;
   }
   }
+
+.ui-touch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 6; /* above #ui-root: the player cards would hide the Detonate button */
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ui-touch-overlay[hidden] {
+  display: none;
+}
+
+.ui-touch-stick {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ui-touch-stick__base,
+.ui-touch-stick__knob,
+.ui-touch-button {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+}
+
+.ui-touch-stick__base {
+  border: 2px solid rgba(246, 243, 234, 0.55);
+  background: rgba(20, 25, 38, 0.28);
+}
+
+.ui-touch-stick__knob {
+  border: 2px solid ${COLORS.panelRaised};
+  background: rgba(255, 209, 102, 0.78);
+}
+
+.ui-touch-stick--active .ui-touch-stick__base {
+  border-color: ${COLORS.accent};
+}
+
+.ui-touch-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(246, 243, 234, 0.55);
+  background: rgba(42, 53, 84, 0.68);
+  color: ${COLORS.text};
+  font-size: clamp(0.75rem, 3.4vmin, 1.4rem);
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(10, 15, 26, 0.85);
+}
+
+.ui-touch-button--held {
+  border-color: ${COLORS.focus};
+  background: rgba(255, 209, 102, 0.85);
+  color: ${COLORS.accentText};
+}
+
+.ui-touch-button__label {
+  pointer-events: none;
+}
+
 ${campaignStyleText()}${onlineStyleText()}`;
 }
 

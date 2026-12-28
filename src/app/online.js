@@ -855,9 +855,12 @@ export function createOnline(options = {}) {
       if (command.relay !== null && command.relay !== undefined) {
         if (client === null) createClientInstance();
         const devices = listLocalDevices();
+        // A tap on the menu is no confirm of any device. Then the player holds the touch screen, not the
+        // keyboard, which is always first in the list.
+        const tappedBy = lastConfirmDevice === null && devices.includes('touch') ? 'touch' : devices[0];
         const openedBy = lastConfirmDevice !== null && (devices.length === 0 || devices.includes(lastConfirmDevice))
           ? lastConfirmDevice
-          : (devices[0] ?? lastConfirmDevice ?? 'local-0');
+          : (tappedBy ?? lastConfirmDevice ?? 'local-0');
         openerDevice = openedBy;
         lastConfirmDevice = null;
         seatDevices.clear();

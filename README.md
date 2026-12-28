@@ -22,7 +22,7 @@ entered and, when the browsers can reach each other, the other players' computer
 the campaigns keep working when the network goes away after the page has loaded.
 
 Play with a keyboard (two people can share one) or gamepads. On a phone or tablet the menus
-work by tapping, but the touch controls for the match itself do not work yet.
+work by tapping, and an on-screen stick and buttons appear for the match after the first touch.
 
 ## Flow and controls
 
