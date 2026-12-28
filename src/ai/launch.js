@@ -131,6 +131,27 @@ const sizeOf = (variant, tier) => (variant === 'mini' ? BOMB_MINI.radius : BOMB.
 const bounceOf = (variant, tier) => (variant === 'mini' ? BOMB_MINI.restitution : BOMB_PHYSICS.restitution[tier - 1]);
 
 /**
+ * Turns a bomb round that would go deeper into a body. One that came down on the body may slide out of it, as in the sim:
+ * a body never acts as a floor.
+ */
+function bounceOff({ min, max }, p, v, size, keep) {
+  if (!inWall([{ min, max }], p.x + v.x * DT, p.z + v.z * DT, p.y - size, size * 2, size)) return;
+  const dx = Math.max(min.x - p.x, p.x - max.x);
+  const dz = Math.max(min.z - p.z, p.z - max.z);
+  let nx = dx >= dz || dx > 0 ? (p.x * 2 < min.x + max.x ? -1 : 1) : 0;
+  let nz = dx < dz || dz > 0 ? (p.z * 2 < min.z + max.z ? -1 : 1) : 0;
+  if (dx > 0 && dz > 0) {
+    const length = len2(dx, dz);
+    nx *= dx / length;
+    nz *= dz / length;
+  }
+  const into = -(v.x * nx + v.z * nz);
+  if (into <= 0) return;
+  v.x += nx * into * (1 + keep);
+  v.z += nz * into * (1 + keep);
+}
+
+/**
  * Flies a bomb tick by tick as the sim does, without heads in the way.
  * @param {object} nav
  * @param {{pos: Vec3, vel: Vec3, tier: number, variant: string}} bomb
@@ -143,6 +164,8 @@ export function bombFlight(nav, bomb, ticks, visit = null) {
   const keep = bounceOf(bomb.variant, bomb.tier);
   const p = { ...bomb.pos };
   const v = { ...bomb.vel };
+  const { body = null } = nav;
+  const walls = body === null ? nav.walls : nav.walls.filter((wall) => wall !== body);
   let flying = true;
   for (let t = 1; t <= ticks; t++) {
     if (flying) v.y -= GRAVITY * DT;
@@ -153,8 +176,9 @@ export function bombFlight(nav, bomb, ticks, visit = null) {
       v.x *= left / speed;
       v.z *= left / speed;
     }
-    if (v.x !== 0 && inWall(nav.walls, p.x + v.x * DT, p.z, p.y - size, size * 2, size)) v.x *= -keep;
-    if (v.z !== 0 && inWall(nav.walls, p.x, p.z + v.z * DT, p.y - size, size * 2, size)) v.z *= -keep;
+    if (body !== null) bounceOff(body, p, v, size, keep);
+    if (v.x !== 0 && inWall(walls, p.x + v.x * DT, p.z, p.y - size, size * 2, size)) v.x *= -keep;
+    if (v.z !== 0 && inWall(walls, p.x, p.z + v.z * DT, p.y - size, size * 2, size)) v.z *= -keep;
     p.x += v.x * DT;
     p.z += v.z * DT;
     const ground = nav.groundAt(p.x, p.z, p.y - size);

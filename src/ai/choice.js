@@ -1,10 +1,11 @@
 // B1 choice order: survive, ring, pickups, attack, crates, roam.
-import { BOMB, BOMB_MINI, BUTTON, PLAYER } from '../contracts/constants.js';
+import { BOMB, BOMB_MINI, BOSS, BUTTON, PLAYER } from '../contracts/constants.js';
 import { CHARACTER_REGISTRY } from '../contracts/characters.js';
 import { blastRadiusFor } from '../contracts/battle-rules.js';
 import { len2 } from '../contracts/dmath.js';
 import { rngNext } from '../contracts/types.js';
 import { SAFE } from './danger.js';
+import { bossChoose, bossCooking, bossHasWork } from './boss/goal.js';
 import { inWall } from './launch.js';
 import { pickupReach } from './personality.js';
 import { LINK } from './nav.js';
@@ -13,6 +14,7 @@ import { isJolted, scoreBlast } from './tactics.js';
 
 export const APPROACH_RADIUS = 1.25;
 export const CRATE_RADIUS = 1.3;
+const BOSS_KEEP_OUT = 3.85; // metres: his slam and the radius of a player
 const ROUTE_TICKS = 8; // how long a way is followed before it looks again
 const ROAM_TICKS = 180; // longest time on the way to one random cell
 const LEAVE_TICKS = 45; // a bot is well away from the bomb it placed after this long
@@ -43,10 +45,22 @@ export function decide(ctx) {
   const { nav, danger, view, ws, state, me, start, speed, rngHolder } = ctx;
   if (start < 0) return idleFrame();
   const { tactics } = ctx;
+  const bossState = state.boss;
+  const bossMode = Boolean(bossState && bossState.phase !== 'down');
+  const bossApi = {
+    press: (button) => ({ moveX: 0, moveZ: 0, held: button, pressed: button }),
+    idle: idleFrame,
+    moveFrame: (c, path, place) => moveFrame(c, path, place),
+  };
 
   // 0. A bomb in the hands, or one it is about to pick up, comes before everything: it must not be forgotten.
-  const handled = tactics.carrying(ctx, walk) ?? tactics.cooking(ctx);
-  if (handled !== null) return handled;
+  if (!bossMode) {
+    const handled = tactics.carrying(ctx, walk) ?? tactics.cooking(ctx);
+    if (handled !== null) return handled;
+  } else {
+    const cooking = bossCooking(ctx, bossApi);
+    if (cooking !== null) return cooking;
+  }
 
   // 1. Survive.
   if (view.at(start) !== SAFE) {
@@ -57,7 +71,7 @@ export function decide(ctx) {
 
   // A way it found a moment ago is still good. Searching costs more than everything else a bot does.
   const { memory } = ctx;
-  if (memory.route !== null) {
+  if (!bossMode && memory.route !== null) {
     const i = state.tick < memory.routeUntil && memory.routeVersion === nav.version ? memory.route.indexOf(start) : -1;
     if (i >= 0 && i < memory.route.length - 1 && view.canStep(start, memory.route[i + 1])) {
       return walk(ctx, memory.route.slice(i));
@@ -79,12 +93,21 @@ export function decide(ctx) {
     }
   }
 
+  // Boss goal: the open window and any bomb this bot is already handling come before pickups.
+  if (bossMode && (bossState.phase === 'exposed' || bossState.phase === 'telegraph'
+    || bossState.phase === 'attack' || bossHasWork(ctx))) {
+    const frame = bossChoose(ctx, bossApi);
+    if (frame !== null) return frame;
+  }
+
   // 3. Grab a near pickup.
   const pickups = state.pickups || [];
   if (pickups.length > 0) {
     const targets = new Map();
     const list = [];
     for (const pickup of pickups) {
+      // What lies at the boss's feet is not worth a slam.
+      if (bossMode && distXZ(pickup.pos.x, pickup.pos.z, bossState.pos.x, bossState.pos.z) < BOSS_KEEP_OUT) continue;
       const cell = nav.cellAt(pickup.pos);
       if (cell >= 0 && nav.open[cell]) {
         const existing = targets.get(cell);
@@ -140,6 +163,12 @@ export function decide(ctx) {
       if (route.path.length > 1) return walk(ctx, route.path);
       if (tryPlace(ctx)) return moveFrame(ctx, route.path, true);
     }
+  }
+
+  // Boss goal while the boss is closed and the bot is not handling a bomb: after pickups.
+  if (bossMode) {
+    const frame = bossChoose(ctx, bossApi);
+    if (frame !== null) return frame;
   }
 
   // 5. Break a crate.
@@ -270,6 +299,19 @@ function stepBlocked(state, me, dx, dz) {
     const nextD = distXZ(nx, nz, bomb.pos.x, bomb.pos.z);
     const touching = radius + PLAYER.radius - 1e-4;
     if (nextD < touching && nextD < cur - 1e-6) return true;
+  }
+  const boss = state.boss;
+  if (boss && boss.phase !== 'down') {
+    const feet = me.pos.y;
+    if (feet + PLAYER.height > boss.pos.y && feet < boss.pos.y + BOSS.height) {
+      const step = 0.12;
+      const nx = me.pos.x + dx * step;
+      const nz = me.pos.z + dz * step;
+      const cur = distXZ(me.pos.x, me.pos.z, boss.pos.x, boss.pos.z);
+      const nextD = distXZ(nx, nz, boss.pos.x, boss.pos.z);
+      const touching = BOSS.radius + PLAYER.radius + 0.04;
+      if (nextD < touching && nextD < cur - 1e-6) return true;
+    }
   }
   return false;
 }

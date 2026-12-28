@@ -206,8 +206,14 @@ test('difficulty applies look-ahead and reaction delay without changing the grid
   }
 });
 
-test('boss brain stub idles with a valid command and boss danger sources are empty', () => {
-  assert.equal(dangerSources.length, 0);
+test('without a boss the brain idles with a valid command, and the one boss danger source reports nothing', () => {
+  assert.equal(dangerSources.length, 1);
+  const reports = [];
+  const sink = { charge: (charge) => reports.push(charge), zone: (zone) => reports.push(zone) };
+  const quiet = stateOf(flatArena(8));
+  assert.equal(quiet.boss ?? null, null);
+  dangerSources[0](quiet, sink);
+  assert.deepEqual(reports, []);
   const brain = createBossBrain({ seed: 1, arena: MOSS, boss: null });
   const state = stateOf(flatArena(8));
   const command = brain.think(state);

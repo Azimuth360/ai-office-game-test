@@ -2,15 +2,47 @@
 import { createObservation, difficultyFor } from './difficulty.js';
 import { botSpeed, decide } from './choice.js';
 import { BOT_SOURCES, mapsFor } from './danger.js';
-import { dangerSources } from './boss/index.js';
+import { ATTACK_TIMINGS, besideBoss, dangerSources } from './boss/index.js';
+export { createBossBrain } from './boss/index.js';
 import { brace, createNotice, keepFooting, withEdgeRisk } from './launch.js';
 import { rivalBias, weightFor } from './personality.js';
 import { createWorkspace } from './search.js';
 import { createTactics } from './tactics.js';
 
-const SOURCES = Object.freeze([...BOT_SOURCES, ...dangerSources]);
+const SOURCES = Object.freeze([...BOT_SOURCES.map(besideBoss), ...dangerSources]);
 
 const neutralFrame = () => ({ moveX: 0, moveZ: 0, held: 0, pressed: 0 });
+
+/**
+ * Wraps the shared danger map so the observation digest sees the boss attack zone.
+ * The danger source paints zones; the digest only lists charges, so a small synthetic
+ * charge makes a telegraph change the digest without changing what danger.at returns.
+ * @param {object} danger
+ * @returns {object} a danger-shaped object with setState
+ */
+function observationDangerFor(danger) {
+  let current = null;
+  const api = {
+    setState(state) { current = state; },
+    canStep: (from, to) => danger.canStep(from, to),
+    at: (cell) => danger.at(cell),
+    blasts() {
+      const list = danger.blasts();
+      const boss = current && current.boss;
+      if (!boss || boss.phase === 'down') return list;
+      if (boss.phase !== 'telegraph' && boss.phase !== 'attack') return list;
+      const timing = ATTACK_TIMINGS[boss.attack];
+      if (!timing) return list;
+      const centre = boss.attack === 'waxSpit' ? boss.targetPos : boss.pos;
+      if (!centre) return list;
+      return [...list, {
+        id: -1, tick: 0, radius: timing.radius, tier: 1, variant: 'standard',
+        spots: [{ x: centre.x, y: centre.y, z: centre.z }],
+      }];
+    },
+  };
+  return api;
+}
 
 /**
  * Creates a bot for one seat.
@@ -25,8 +57,9 @@ export function createBot({ playerId, difficulty, seed, arena }) {
   const maps = mapsFor(arena, SOURCES);
   const { nav } = maps;
   const danger = withEdgeRisk(nav, maps.danger);
+  const observationDanger = observationDangerFor(danger);
   const config = difficultyFor(difficulty);
-  const observation = createObservation(danger, nav, config);
+  const observation = createObservation(observationDanger, nav, config);
   const notice = createNotice(config.reaction);
   const ws = createWorkspace(nav.count);
   const rngHolder = { rng: (seed ?? 0) >>> 0 };
@@ -51,6 +84,7 @@ export function createBot({ playerId, difficulty, seed, arena }) {
       }
 
       danger.update(state);
+      observationDanger.setState(state);
       observation.observe(state);
       const own = (blast) => state.bombs.some((b) => b.id === blast.id && b.ownerId === playerId);
       const noticed = notice(state, danger.blasts()).filter((b) => tactics.limits.bracesForAll || own(b));
@@ -62,7 +96,7 @@ export function createBot({ playerId, difficulty, seed, arena }) {
       const start = nav.cellAt(me.pos);
       const speed = botSpeed(me, state);
       const frame = decide({
-        nav, danger, view: observation.view, ws, state, me, playerId, start, speed, rngHolder, tactics, memory,
+        nav, danger, view: observation.view, ws, state, me, playerId, start, speed, rngHolder, tactics, memory, difficulty,
         weights: weightFor(me.charId),
         bias: (rival) => rivalBias(state, me, rival),
       });
@@ -83,26 +117,6 @@ export function createBot({ playerId, difficulty, seed, arena }) {
       valid.moveZ = kept.z;
       lastFrame = valid;
       return valid;
-    },
-  };
-}
-
-/**
- * Creates the boss brain stub. It idles with a valid BossCommand.
- * @param {object} args
- * @param {number} args.seed
- * @param {object} args.arena
- * @param {object|null} [args.boss]
- * @returns {{think: (state: object) => object}}
- */
-export function createBossBrain({ seed: _seed, arena: _arena, boss: _boss = null }) {
-  return {
-    /**
-     * @param {object} _state
-     * @returns {{moveX: number, moveZ: number, attack: string|null, targetPos: null}}
-     */
-    think(_state) {
-      return { moveX: 0, moveZ: 0, attack: null, targetPos: null };
     },
   };
 }
