@@ -12,7 +12,9 @@ import { createRim } from '../../art/shaders/fresnel.js';
 import { assetsOf } from '../assets/index.js';
 import { interpolateList } from '../interpolate.js';
 import { listOf, unit, viewResources } from './common.js';
-import { createTuggsRig, paintedGeometry, readTuggs } from './tuggs-art.js';
+import {
+  createCharacterRig, paintMask, paletteTones, readCharacter,
+} from './character-art.js';
 
 const RING_INNER = PLAYER.radius; // the true body radius, exactly
 const RING_WIDTH = 0.065;
@@ -326,7 +328,7 @@ export function createActorsView(ctx) {
 
     visuals.set(id, {
       id, seat, group, ringGroup, ring, star, cogs,
-      materials: { painted, metal, v2: null },
+      materials: { painted, metal },
       rigs: new Map(),
       rig: null,
     });
@@ -334,7 +336,8 @@ export function createActorsView(ctx) {
 
   let visibleCount = 0;
   let belts = []; // conveyor boxes of the loaded arena: their belts are drawn above the floor and would hide a ring
-  let tuggsV2 = null; // latched Version 2 Tuggs geometry and per-seat materials
+  /** @type {Map<string, object>} latched Version 2 art by character id */
+  const characterV2 = new Map();
 
   /** Ring height above the feet: just over the belt for a player on a conveyor, else just over the floor. */
   function ringHeightAt(x, y, z) {
@@ -354,7 +357,7 @@ export function createActorsView(ctx) {
     for (const mesh of rig.meshes) {
       const body = mesh.name === 'mesh_torso' || mesh.name === 'mesh_head'
         || mesh.isSkinnedMesh === true;
-      mesh.castShadow = body;
+      mesh.castShadow = body || mesh.name === 'SM_Dob_Canopy';
       mesh.receiveShadow = false;
       mesh.userData = {
         type: body ? 'player' : 'playerPart',
@@ -391,12 +394,25 @@ export function createActorsView(ctx) {
    */
   function rigFor(visual, charId, palette) {
     let rig = null;
-    if (charId === 'tuggs' && tuggsV2 !== null && visual.materials.v2 !== null) {
-      const key = `tuggs:v2:${palette}`;
+    const art = characterV2.get(charId);
+    if (art) {
+      const key = `${charId}:v2:${palette}`;
       rig = visual.rigs.get(key);
       if (!rig) {
-        const geometry = tuggsV2.geometries.get(palette) ?? tuggsV2.geometries.get(0);
-        rig = createTuggsRig(tuggsV2.source, geometry, visual.materials.v2);
+        const geometry = art.geometries.get(palette) ?? art.geometries.get(0);
+        const rigidGeometry = art.source.rigid
+          ? (art.rigidGeometries.get(palette) ?? art.rigidGeometries.get(0))
+          : undefined;
+        const rigidMaterial = art.rigidMaterials
+          ? art.rigidMaterials.get(visual.id)
+          : undefined;
+        rig = createCharacterRig(
+          art.source,
+          geometry,
+          art.materials.get(visual.id),
+          rigidGeometry,
+          rigidMaterial,
+        );
         if (rig) {
           decorateRig(visual, rig);
           visual.rigs.set(key, rig);
@@ -412,6 +428,81 @@ export function createActorsView(ctx) {
       for (const cog of visual.cogs) rig.joints.pivot_fx_crown.add(cog);
     }
     return rig;
+  }
+
+  /**
+   * Builds and registers one character's Version 2 geometries and per-seat
+   * material clones. Returns null when any required input is missing.
+   * @param {object|null} assets
+   * @param {string} charId
+   * @returns {object|null}
+   */
+  function buildCharacterV2(assets, charId) {
+    const source = readCharacter(assets, charId);
+    if (!source) return null;
+    const geometries = new Map();
+    const rigidGeometries = source.rigid ? new Map() : null;
+    const materials = new Map();
+    const rigidMaterials = source.rigid ? new Map() : null;
+    const createdGeometries = [];
+    const createdMaterials = [];
+    const discard = () => {
+      for (const geometry of createdGeometries) geometry.dispose();
+      for (const material of createdMaterials) material.dispose();
+    };
+    try {
+      for (let palette = 0; palette < 5; palette++) {
+        const tones = paletteTones(charId, palette);
+        if (!tones) {
+          discard();
+          return null;
+        }
+        const geometry = paintMask(source.skin, tones);
+        if (!geometry) {
+          discard();
+          return null;
+        }
+        createdGeometries.push(geometry);
+        geometries.set(palette, geometry);
+        if (rigidGeometries) {
+          const rigidGeometry = paintMask(source.rigid, tones);
+          if (!rigidGeometry) {
+            discard();
+            return null;
+          }
+          createdGeometries.push(rigidGeometry);
+          rigidGeometries.set(palette, rigidGeometry);
+        }
+      }
+      for (const visual of visuals.values()) {
+        const material = source.skin.material.clone();
+        createdMaterials.push(material);
+        material.name = `actor:${visual.id}:${charId}V2`;
+        material.vertexColors = true;
+        rim.apply(material);
+        materials.set(visual.id, material);
+        if (rigidMaterials) {
+          const rigidMaterial = source.rigid.material.clone();
+          createdMaterials.push(rigidMaterial);
+          rigidMaterial.name = `actor:${visual.id}:${charId}V2:canopy`;
+          rigidMaterial.vertexColors = true;
+          rim.apply(rigidMaterial);
+          rigidMaterials.set(visual.id, rigidMaterial);
+        }
+      }
+    } catch (_error) {
+      discard();
+      return null;
+    }
+    for (const geometry of createdGeometries) ownGeometry(geometry);
+    for (const material of createdMaterials) ownMaterial(material);
+    return {
+      source,
+      geometries,
+      rigidGeometries,
+      materials,
+      rigidMaterials,
+    };
   }
 
   /** @param {object} visual @param {boolean} shown */
@@ -444,32 +535,11 @@ export function createActorsView(ctx) {
   function load(arena, _theme) {
     if (disposed) return;
     rim.setArena(arena?.id ?? 'graybox');
-    if (tuggsV2 === null) {
-      const source = readTuggs(assetsOf(scene));
-      if (source) {
-        const geometries = new Map();
-        for (let palette = 0; palette < 5; palette++) {
-          const geometry = paintedGeometry(source.skin, palette);
-          if (!geometry) break;
-          geometries.set(palette, geometry);
-        }
-        if (geometries.size === 5) {
-          for (const geometry of geometries.values()) ownGeometry(geometry);
-          const materials = new Map();
-          for (const visual of visuals.values()) {
-            const material = source.skin.material.clone();
-            material.name = `actor:${visual.id}:tuggsV2`;
-            material.vertexColors = true;
-            rim.apply(material);
-            ownMaterial(material);
-            visual.materials.v2 = material;
-            materials.set(visual.id, material);
-          }
-          tuggsV2 = { source, geometries, materials };
-        } else {
-          for (const geometry of geometries.values()) geometry.dispose();
-        }
-      }
+    const assets = assetsOf(scene);
+    for (const charId of Object.keys(CHARACTERS)) {
+      if (characterV2.has(charId)) continue;
+      const art = buildCharacterV2(assets, charId);
+      if (art) characterV2.set(charId, art);
     }
     belts = listOf(arena?.hazards).filter((hazard) => hazard.kind === 'conveyor');
     for (const visual of visuals.values()) {
@@ -534,9 +604,18 @@ export function createActorsView(ctx) {
       visual.materials.painted.emissiveIntensity = glowAmount;
       visual.materials.metal.emissive.set(glowColor);
       visual.materials.metal.emissiveIntensity = glowAmount;
-      if (visual.materials.v2) {
-        visual.materials.v2.emissive.set(glowColor);
-        visual.materials.v2.emissiveIntensity = glowAmount;
+      const art = characterV2.get(charId);
+      if (art) {
+        const material = art.materials.get(visual.id);
+        if (material) {
+          material.emissive.set(glowColor);
+          material.emissiveIntensity = glowAmount;
+        }
+        const rigidMaterial = art.rigidMaterials?.get(visual.id);
+        if (rigidMaterial) {
+          rigidMaterial.emissive.set(glowColor);
+          rigidMaterial.emissiveIntensity = glowAmount;
+        }
       }
 
       const showCogs = pose.crown?.cogs === true;
@@ -598,7 +677,7 @@ export function createActorsView(ctx) {
     ownedMaterials.length = 0;
     ringGeometries.clear();
     models.clear();
-    tuggsV2 = null;
+    characterV2.clear();
     res.setPooled?.('actors', 0);
   }
 

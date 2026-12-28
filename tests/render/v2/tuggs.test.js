@@ -235,7 +235,12 @@ function measureMatch(config, assets, ticks) {
 }
 
 test('V2 Tuggs is one skinned mesh and Fenn beside him stays V1', async () => {
-  const cache = await loadRealAssets();
+  const cache = await loadRealAssets({
+    version: 1,
+    assets: V2_MANIFEST.assets.filter(
+      (entry) => !['pipla', 'mox', 'dob', 'fenn', 'gildy'].includes(entry.id),
+    ),
+  });
   const { renderer } = newRenderer(cache);
   const arena = makeArena();
   renderer.loadArena(arena);
@@ -475,7 +480,12 @@ test('two seats move independently and hurt glow stays on one seat', async () =>
 });
 
 test('stunned shows three cogs on the crown and swaps keep one rig per seat', async () => {
-  const cache = await loadRealAssets();
+  const cache = await loadRealAssets({
+    version: 1,
+    assets: V2_MANIFEST.assets.filter(
+      (entry) => !['pipla', 'mox', 'dob', 'fenn', 'gildy'].includes(entry.id),
+    ),
+  });
   const { renderer } = newRenderer(cache);
   const arena = makeArena();
   renderer.loadArena(arena);
@@ -555,14 +565,26 @@ test('missing V2 Tuggs inputs keep V1 Tuggs and its calls and tracker counts', a
   const nullAssets = fallbackResult(newRenderer(null).renderer, arena);
   assert.deepEqual(nullAssets, plain);
 
+  const characters = ['tuggs', 'pipla', 'mox', 'dob', 'fenn', 'gildy'];
+  const noCharacterCache = await loadRealAssets({
+    version: 1,
+    assets: V2_MANIFEST.assets.filter((entry) => !characters.includes(entry.id)),
+  });
+  const noCharacter = fallbackResult(newRenderer(noCharacterCache).renderer, arena);
+  const tuggsEntry = V2_MANIFEST.assets.find((entry) => entry.id === 'tuggs');
   const missingCache = await loadRealAssets({
     version: 1,
-    assets: V2_MANIFEST.assets.filter((entry) => entry.id !== 'tuggs'),
+    assets: [
+      ...V2_MANIFEST.assets.filter((entry) => !characters.includes(entry.id)),
+      { ...tuggsEntry, bytes: tuggsEntry.bytes + 1 },
+    ],
   });
+  assert.deepEqual(missingCache.status().failed.map((entry) => entry.id), ['tuggs']);
   const missing = fallbackResult(newRenderer(missingCache).renderer, arena);
   assert.equal(missing.skinned, 0);
   assert.equal(missing.v1Torso, true);
   assert.equal(missing.v1Head, true);
+  assert.deepEqual(missing, noCharacter);
   assert.equal(missing.calls, plain.calls);
   assert.deepEqual(missing.after, EMPTY_COUNTS);
 

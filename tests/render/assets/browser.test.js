@@ -130,6 +130,27 @@ test('every real file parses with its authored mesh names and maps', async () =>
     'mossgear.floor': ['SM_Mossgear_Floor'],
     'mossgear.wall': ['SM_Mossgear_Wall'],
     'mossgear.pillar': ['SM_Mossgear_Pillar'],
+    pipla: ['SK_Pipla'],
+    mox: ['SK_Mox'],
+    dob: ['SK_Dob', 'SM_Dob_Canopy'],
+    fenn: ['SK_Fenn'],
+    gildy: ['SK_Gildy'],
+    overwick: [
+      'SM_Overwick_S1_Body', 'SM_Overwick_S1_EyeOpen', 'SM_Overwick_S1_EyeClosed',
+      'SM_Overwick_S1_Cap', 'SM_Overwick_S1_HoverCap',
+      'SM_Overwick_S2_Body', 'SM_Overwick_S2_EyeOpen', 'SM_Overwick_S2_EyeClosed',
+      'SM_Overwick_S2_Cap', 'SM_Overwick_S2_HoverCap',
+      'SM_Overwick_S3_Body', 'SM_Overwick_S3_EyeOpen', 'SM_Overwick_S3_EyeClosed',
+      'SM_Overwick_S3_Cap', 'SM_Overwick_S3_HoverCap',
+    ],
+    grandwick: [
+      'SM_Grandwick_S1_Body', 'SM_Grandwick_S1_EyeOpen', 'SM_Grandwick_S1_EyeClosed',
+      'SM_Grandwick_S1_Cap', 'SM_Grandwick_S1_HoverCap',
+      'SM_Grandwick_S2_Body', 'SM_Grandwick_S2_EyeOpen', 'SM_Grandwick_S2_EyeClosed',
+      'SM_Grandwick_S2_Cap', 'SM_Grandwick_S2_HoverCap',
+      'SM_Grandwick_S3_Body', 'SM_Grandwick_S3_EyeOpen', 'SM_Grandwick_S3_EyeClosed',
+      'SM_Grandwick_S3_Cap', 'SM_Grandwick_S3_HoverCap',
+    ],
   };
   for (const entry of V2_MANIFEST.assets) {
     const asset = cache.get(entry.id);

@@ -1,4 +1,4 @@
-// Version 2 art manifest. The shipped manifest lists the eight .glb files
+// Version 2 art manifest. The shipped manifest lists the fifteen .glb files
 // under assets/v2/. Entries are plain data and validated before any file is
 // fetched; a bad manifest fails every asset without fetching anything.
 import { deepFreeze, ENUMS } from '../../contracts/constants.js';
@@ -6,7 +6,7 @@ import { deepFreeze, ENUMS } from '../../contracts/constants.js';
 /** Largest allowed .glb file size in bytes. */
 export const MAX_GLB_BYTES = 8388608;
 
-/** The shipped manifest. It is deeply frozen and holds eight assets. */
+/** The shipped manifest. It is deeply frozen and holds fifteen assets. */
 export const V2_MANIFEST = deepFreeze({
   version: 1,
   assets: [
@@ -65,6 +65,55 @@ export const V2_MANIFEST = deepFreeze({
       bytes: 1280312,
       sha256: '85b9adbd92cb512a426198cdf8e5350bb69391429b55fa0d4a288edfd852e699',
       group: 'mossgear',
+    },
+    {
+      id: 'pipla',
+      file: 'pipla.web.glb',
+      bytes: 1373112,
+      sha256: '641d702697fba1b5179b49ce7d138d4d42bd05cc2ec8345bbd6035d4bc9080ce',
+      group: 'core',
+    },
+    {
+      id: 'mox',
+      file: 'mox.web.glb',
+      bytes: 1349004,
+      sha256: 'dca644e1357173a050cdff2d1f7d0545032d8493f3672596df9e224b326727e4',
+      group: 'core',
+    },
+    {
+      id: 'dob',
+      file: 'dob.web.glb',
+      bytes: 1192420,
+      sha256: '33c50e41d3b47a67f5bac5ff0ca95be284784a5cf2d8ecd1f05a427bdf759b2d',
+      group: 'core',
+    },
+    {
+      id: 'fenn',
+      file: 'fenn.web.glb',
+      bytes: 1097776,
+      sha256: '3408a874de0ea89d0bfb0e0d1d53741d9c1251d724c7fb2d9e2337cd70dc112e',
+      group: 'core',
+    },
+    {
+      id: 'gildy',
+      file: 'gildy.web.glb',
+      bytes: 1646960,
+      sha256: 'd419dba4275a118c8544ef4ac200f0249688195afe408aaa2316b81777ce98c5',
+      group: 'core',
+    },
+    {
+      id: 'overwick',
+      file: 'overwick.web.glb',
+      bytes: 4723776,
+      sha256: '4e7bd71ba07c26fc20bed122e0924e2121c521c3c186bb7b24bd6827a3382ea7',
+      group: 'core',
+    },
+    {
+      id: 'grandwick',
+      file: 'grandwick.web.glb',
+      bytes: 6196116,
+      sha256: '6f089c587f132d16e71634109fd86eac3be3b4eeabdb234eae56aec1712cd537',
+      group: 'core',
     },
   ],
 });
