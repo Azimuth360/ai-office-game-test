@@ -36,6 +36,7 @@ import { createHitstop } from './hitstop.js';
 import { createResourceTracker } from './resources.js';
 import { createShadows } from './shadows.js';
 import { createArenaMesh } from './arena-mesh.js';
+import { batchArena } from '../art/batching.js';
 import { createActorsView } from './views/actors.js';
 import { createBombsView } from './views/bombs.js';
 import { createBlastsView } from './views/blasts.js';
@@ -178,7 +179,7 @@ export function createRenderer({ canvas = null, reducedMotion = false, glFactory
     }
     theme = THEMES[arena.id] ?? getTheme('graybox');
     sceneBundle.setTheme(theme);
-    arenaRoot = createArenaMesh(arena, theme, tracker);
+    arenaRoot = batchArena(createArenaMesh(arena, theme, tracker), tracker);
     arenaRoot.userData.layer = 'arena';
     scene.add(arenaRoot);
     shadows.loadArena(arena);

@@ -14,17 +14,11 @@ const SEED = 1;
 const TICKS = 900;
 const BOSS_CASE = 'demo-4';
 
-// Measured over-limit values today: each frozen number is the worst total call
-// count (normal plus shadow pass) of the 900-tick seed-1 match. A test asserts
-// that this number does not get worse.
+// Cases still over the 250-call budget: each frozen number is the worst total
+// call count (normal plus shadow pass) of the 900-tick seed-1 match, and a test
+// asserts it does not get worse. Every other case must hold the real limit.
 const KNOWN_OVER_LIMIT = Object.freeze({
-  mossgear: Object.freeze({ calls: 276 }),
-  tidelock: Object.freeze({ calls: 263 }),
-  cinderkettle: Object.freeze({ calls: 282 }),
-  nullspire: Object.freeze({ calls: 290 }),
-  wickwell: Object.freeze({ calls: 345 }),
-  clockloft: Object.freeze({ calls: 275 }),
-  [BOSS_CASE]: Object.freeze({ calls: 253 }),
+  wickwell: Object.freeze({ calls: 280 }),
 });
 
 const measured = new Map();
@@ -48,6 +42,11 @@ function checkCase(caseId, result) {
   assert.ok(worstTriangles, `${caseId}: a worst-triangles frame exists`);
   assert.equal(result.ticks, TICKS, `${caseId}: measured every tick`);
   assert.equal(result.frames.length, TICKS, `${caseId}: frame records match ticks`);
+  const maxArenaCalls = Math.max(...result.frames.map((frame) => frame.groups.arena));
+  assert.ok(
+    maxArenaCalls <= 9,
+    `${caseId}: arena group reached ${maxArenaCalls} calls, over 9`,
+  );
 
   const known = KNOWN_OVER_LIMIT[caseId];
   if (known && typeof known.calls === 'number') {
@@ -80,7 +79,7 @@ function checkCase(caseId, result) {
 }
 
 test('the frozen table only holds cases that are actually over the call limit', () => {
-  assert.equal(Object.keys(KNOWN_OVER_LIMIT).length, 7);
+  assert.equal(Object.keys(KNOWN_OVER_LIMIT).length, 1);
   for (const [caseId, known] of Object.entries(KNOWN_OVER_LIMIT)) {
     assert.ok(
       known.calls > FRAME_LIMITS.calls,
