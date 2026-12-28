@@ -51,54 +51,6 @@ export const KNOWN_GAPS = Object.freeze([
     sight: 'protanopia', contrast: 1.357, lab: 10.84,
   }),
   Object.freeze({
-    arena: 'cinderkettle', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'normal', contrast: 1.388, lab: 11.61,
-  }),
-  Object.freeze({
-    arena: 'cinderkettle', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'protanopia', contrast: 1.378, lab: 11.34,
-  }),
-  Object.freeze({
-    arena: 'cinderkettle', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'deuteranopia', contrast: 1.394, lab: 11.5,
-  }),
-  Object.freeze({
-    arena: 'cinderkettle', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'tritanopia', contrast: 1.389, lab: 11.54,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorA', warning: 'mines (armed body)',
-    sight: 'normal', contrast: 1.389, lab: 13.02,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorA', warning: 'mines (armed body)',
-    sight: 'protanopia', contrast: 1.402, lab: 13.07,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorA', warning: 'mines (armed body)',
-    sight: 'deuteranopia', contrast: 1.382, lab: 12.88,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorA', warning: 'mines (armed body)',
-    sight: 'tritanopia', contrast: 1.394, lab: 12.38,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'normal', contrast: 1.222, lab: 8.8,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'protanopia', contrast: 1.229, lab: 8.77,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'deuteranopia', contrast: 1.218, lab: 8.64,
-  }),
-  Object.freeze({
-    arena: 'nullspire', floor: 'floorB', warning: 'mines (armed body)',
-    sight: 'tritanopia', contrast: 1.225, lab: 8.15,
-  }),
-  Object.freeze({
     arena: 'clockloft', floor: 'floorA', warning: 'mines (trigger ring)',
     sight: 'protanopia', contrast: 1.193, lab: 10.36,
   }),

@@ -89,6 +89,32 @@ export function createPropTriggerRingGeometry() {
 }
 
 /**
+ * Picks the armed mine body colour for a theme. The fascia tone reads on light
+ * floors; when it is too close to either floor colour, a light steel replaces
+ * it. Missing themes or colours keep the historical fascia fallback.
+ * @param {object|null|undefined} theme
+ * @returns {string}
+ */
+export function mineBodyColour(theme) {
+  const fascia = theme?.fascia;
+  if (typeof fascia !== 'string') return '#4F5A5E';
+  const floorA = theme?.floorA;
+  const floorB = theme?.floorB;
+  if (typeof floorA !== 'string' || typeof floorB !== 'string') return fascia;
+  const body = new THREE.Color(fascia);
+  const first = new THREE.Color(floorA);
+  const second = new THREE.Color(floorB);
+  const luminance = (colour) => 0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b;
+  const contrast = (firstColour, secondColour) => {
+    const a = luminance(firstColour);
+    const b = luminance(secondColour);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  };
+  const readable = contrast(body, first) >= 1.5 && contrast(body, second) >= 1.5;
+  return readable ? fascia : '#9AA3B5';
+}
+
+/**
  * Armed and primed materials for one prop kind. Primed materials carry an
  * emissive flash channel and differ in finish, not only colour.
  * @param {string} kind
@@ -97,7 +123,6 @@ export function createPropTriggerRingGeometry() {
  */
 export function createPropMaterials(kind, theme) {
   const trim = theme?.trim ?? '#C5CEC9';
-  const fascia = theme?.fascia ?? '#4F5A5E';
   const sky = theme?.sky ?? '#8ED4FF';
   let armed;
   let primed;
@@ -112,7 +137,7 @@ export function createPropMaterials(kind, theme) {
     });
   } else if (kind === 'mine') {
     armed = new THREE.MeshStandardMaterial({
-      color: fascia, roughness: 0.66, metalness: 0.5,
+      color: mineBodyColour(theme), roughness: 0.66, metalness: 0.5,
     });
     primed = new THREE.MeshStandardMaterial({
       color: '#6B3434', roughness: 0.4, metalness: 0.35, emissive: '#FF3B2F',
