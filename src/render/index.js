@@ -17,8 +17,11 @@
 // Fixed call order:
 //   loadArena: dispose old backdrop and remove its root; view.load(arena, theme)
 //     for all eight views; create the backdrop and add its root if not null;
-//     hitstop.reset(); rig.reset(arena). The old arena mesh is disposed and the
-//     new one built alongside this sequence without changing the order above.
+//     hitstop.reset(); rig.reset(arena); then, when the arena id has changed,
+//     assets.unloadTextures frees the graphics memory of the other arenas and
+//     of the bosses, also when the next arena is null. The old arena mesh is
+//     disposed and the new one built alongside this sequence without changing
+//     the order above.
 //   render: hitstop.update(dtMs); hitstop.handleEvents(events);
 //     const { zoom } = rig.update(frame); every view.update(viewFrame);
 //     backdrop.update(dtMs); rig.apply(camera, hitstop.getShake()); draw.
@@ -61,7 +64,10 @@ const VIEW_FACTORIES = Object.freeze([
   ['boss', createBossView],
 ]);
 
-/** Boss assets live in the core group but are only kept while a boss is shown. */
+/**
+ * Boss assets are in the core group, but every change of arena frees their
+ * textures, and three uploads a texture again the next time it is drawn.
+ */
 const BOSS_IDS = Object.freeze(['overwick', 'grandwick', 'kilnmaw']);
 
 /**

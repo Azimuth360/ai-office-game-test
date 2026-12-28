@@ -206,3 +206,41 @@ outside-band line just inside and outside, shard merges, and one real short matc
 goal kind with event counts, unchanged final hash and worker-thread determinism.
 `campaign-lib.mjs` holds the pure plan/statistics/sharding functions;
 `campaign-report.mjs` runs real campaign matches and the CLI.
+
+## Release soak
+
+The release soak plays the same 100 complete matches with the Version 2 renderer attached and
+checks that every line matches Version 1. It proves the new art changes only what players see:
+each match's update count and final state hash are identical with no renderer, with V1 art and
+with V2 art, while every arena is drawn with its V2 parts and the tracker returns to 0/0/0
+after dispose. stdout is only the 100 lines `n case seed updates hash`; progress, wall time and
+the highest draw-call count per case (sampled every 30th update, error above 250) go to stderr.
+The tool writes no files. A complete run exits 0 only when the SHA-256 of the lines equals
+`V1_DIGEST` (`56b2756e5c93cf4fd986abd5aab1e79be591970af8f59ddc9edda528d2a70844`), 1 otherwise.
+
+### Run in six parts and check them
+
+Run parts 1 to 3, then parts 4 to 6, at most three parts at the same time:
+
+```bash
+node --import ./tools/three-loader.mjs tests/soak/art-soak.mjs --shard 1/6 > part1.lines &
+node --import ./tools/three-loader.mjs tests/soak/art-soak.mjs --shard 2/6 > part2.lines &
+node --import ./tools/three-loader.mjs tests/soak/art-soak.mjs --shard 3/6 > part3.lines &
+wait
+node --import ./tools/three-loader.mjs tests/soak/art-soak.mjs --shard 4/6 > part4.lines &
+node --import ./tools/three-loader.mjs tests/soak/art-soak.mjs --shard 5/6 > part5.lines &
+node --import ./tools/three-loader.mjs tests/soak/art-soak.mjs --shard 6/6 > part6.lines &
+wait
+node --import ./tools/three-loader.mjs tests/soak/art-soak.mjs --check \
+  part1.lines part2.lines part3.lines part4.lines part5.lines part6.lines
+```
+
+Shards interleave by match number. `--check` sorts the saved lines by match number, refuses
+missing, duplicate or foreign numbers, prints the digest and exits 0 when it equals
+`V1_DIGEST` or 1 otherwise. Options are `--renderer v2` (default), `v1` or `none`, `--shard i/n`,
+`--check FILE...` and `--help`; a wrong argument prints usage to stderr and exits with 2.
+
+Each part takes about 60 to 85 s and about 0.4 GB with six running together, so two batches of
+three take roughly 2 to 3 minutes. The soak is deliberately not run by `verify.sh`: it is a
+manual release check before a tag. `art-soak.test.js` is part of the normal test run and covers
+the plan, arguments, merging, real matches 2 and 8 with V2 and the 300-update observer.

@@ -25,6 +25,17 @@ import { loadRealAssets } from '../assets/helpers.js';
 
 const SCORCH_SCALE = [0.68, 0.72, 0.76, 0.8];
 
+/**
+ * Measured by running the frame of the last test in this file on main 44f71d68,
+ * the commit before V2-5: with V2 art 'bombs' 17 plus 'blasts' 12 = 29 calls
+ * (18 + 12 = 30 on the V2-5 base), and with V1 art 25 plus 12 = 37 calls on
+ * both commits.
+ */
+const DRAW_CALL_BASELINE = Object.freeze({
+  v1: Object.freeze({ bombs: 25, blasts: 12 }),
+  v2BeforeEffects: Object.freeze({ bombs: 17, blasts: 12 }),
+});
+
 const near = (actual, expected, message, slack = 1e-4) => {
   assert.ok(Math.abs(actual - expected) <= slack, `${message}: ${actual} vs ${expected}`);
 };
@@ -66,6 +77,35 @@ function stateWith(arena, bombs) {
   const state = makeState(makeConfig(arena));
   state.bombs = bombs;
   return state;
+}
+
+/** Builds one Mini and one Tier 1-3 blast at spread-out positions. */
+function mixedBlasts(baseId = 9100) {
+  const sizes = [
+    ['mini', 1, BOMB_MINI.blastRadius],
+    ['standard', 1, BOMB.blastRadius[0]],
+    ['standard', 2, BOMB.blastRadius[1]],
+    ['standard', 3, BOMB.blastRadius[2]],
+  ];
+  const blasts = sizes.map(([variant, tier, radius], index) => ({
+    variant,
+    tier,
+    radius,
+    x: -12 + index * 8,
+    z: index % 2 === 0 ? -4 : 4,
+  }));
+  const events = blasts.map((blast, index) => blastEvent({
+    blastId: baseId + index,
+    bombId: baseId + index,
+    pos: { x: blast.x, y: 0.5, z: blast.z },
+    radius: blast.radius,
+    shockwaveRadius: blast.radius * 1.5,
+    tier: blast.tier,
+    variant: blast.variant,
+    chainId: baseId + index,
+    chainIndex: 1,
+  }));
+  return { blasts, events };
 }
 
 function manifestWithout(...ids) {
@@ -135,6 +175,103 @@ function instanceScale(mesh, index = 0) {
   const m = mesh.instanceMatrix.array;
   const at = index * 16;
   return Math.hypot(m[at], m[at + 1], m[at + 2]);
+}
+
+/**
+ * Decomposes every smoke instance matrix and collects its turn and position.
+ * @param {object} mesh
+ */
+function smokeInstanceStats(mesh) {
+  const matrix = new THREE.Matrix4();
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  const count = mesh.count;
+  const positions = new Array(count * 3);
+  const sizes = new Array(count);
+  let worstOffDiagonal = 0;
+  let maxTurnAngle = 0;
+  for (let i = 0; i < count; i++) {
+    mesh.getMatrixAt(i, matrix);
+    matrix.decompose(position, quaternion, scale);
+    const e = matrix.elements;
+    positions[i * 3] = position.x;
+    positions[i * 3 + 1] = position.y;
+    positions[i * 3 + 2] = position.z;
+    sizes[i] = Math.hypot(e[0], e[1], e[2]);
+    const offDiagonal = Math.max(
+      Math.abs(e[1]), Math.abs(e[2]), Math.abs(e[4]),
+      Math.abs(e[6]), Math.abs(e[8]), Math.abs(e[9]),
+    );
+    if (offDiagonal > worstOffDiagonal) worstOffDiagonal = offDiagonal;
+    const angle = 2 * Math.acos(Math.min(1, Math.abs(quaternion.w)));
+    if (angle > maxTurnAngle) maxTurnAngle = angle;
+  }
+  return { count, positions, sizes, worstOffDiagonal, maxTurnAngle };
+}
+
+/**
+ * Decomposes every ember instance matrix and collects its scale and position.
+ * @param {object} mesh
+ */
+function emberInstanceStats(mesh) {
+  const matrix = new THREE.Matrix4();
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  const count = mesh.count;
+  const positions = new Array(count * 3);
+  const expectedXZ = 0.7 / 2.6;
+  let worstScaleSpread = 0;
+  let worstStretchDeviation = 0;
+  for (let i = 0; i < count; i++) {
+    mesh.getMatrixAt(i, matrix);
+    matrix.decompose(position, quaternion, scale);
+    positions[i * 3] = position.x;
+    positions[i * 3 + 1] = position.y;
+    positions[i * 3 + 2] = position.z;
+    const sx = Math.abs(scale.x);
+    const sy = Math.abs(scale.y);
+    const sz = Math.abs(scale.z);
+    const largest = Math.max(sx, sy, sz);
+    const smallest = Math.min(sx, sy, sz);
+    const spread = largest > 0 ? (largest - smallest) / largest : 0;
+    if (spread > worstScaleSpread) worstScaleSpread = spread;
+    if (sx > 0 && sy > 0 && sz > 0) {
+      const deviation = Math.max(
+        Math.abs(sx / sy - expectedXZ),
+        Math.abs(sz / sy - expectedXZ),
+        Math.abs(sx / sz - 1),
+      );
+      if (deviation > worstStretchDeviation) worstStretchDeviation = deviation;
+    }
+  }
+  return { count, positions, worstScaleSpread, worstStretchDeviation };
+}
+
+/**
+ * Finds the worst distance a smoke puff goes past its blast radius.
+ * @param {{ count: number, positions: number[], sizes: number[] }} smokeStats
+ * @param {{ x: number, z: number, radius: number }[]} blasts
+ */
+function worstSmokeReach(smokeStats, blasts) {
+  let worst = -Infinity;
+  for (let i = 0; i < smokeStats.count; i++) {
+    const px = smokeStats.positions[i * 3];
+    const pz = smokeStats.positions[i * 3 + 2];
+    let nearest = blasts[0];
+    let bestDistance = Infinity;
+    for (const blast of blasts) {
+      const distance = Math.hypot(px - blast.x, pz - blast.z);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearest = blast;
+      }
+    }
+    const past = bestDistance + smokeStats.sizes[i] - nearest.radius;
+    if (past > worst) worst = past;
+  }
+  return worst;
 }
 
 test('V1 and V2 write identical plasma and shockring buffers at every age', async () => {
@@ -853,6 +990,225 @@ test('300 busy frames and six arena loads allocate nothing, then dispose returns
   cache.dispose();
 });
 
+test('reduced motion keeps soft smoke and embers still while V1 keeps turning and even scales', async () => {
+  const cache = await loadRealAssets();
+  cache.latch();
+  const arena = flatArena();
+  const state = emptyState(arena);
+  const v2NormalCtx = makeViewContext();
+  v2NormalCtx.scene.userData.frAssets = cache;
+  const v2ReducedCtx = makeViewContext({ reducedMotion: true });
+  v2ReducedCtx.scene.userData.frAssets = cache;
+  const v1NormalCtx = makeViewContext();
+  const v1ReducedCtx = makeViewContext({ reducedMotion: true });
+  const v2Normal = createBlastsView(v2NormalCtx.ctx);
+  const v2Reduced = createBlastsView(v2ReducedCtx.ctx);
+  const v1Normal = createBlastsView(v1NormalCtx.ctx);
+  const v1Reduced = createBlastsView(v1ReducedCtx.ctx);
+  const setups = [
+    { name: 'V2 full motion', view: v2Normal },
+    { name: 'V2 reduced motion', view: v2Reduced },
+    { name: 'V1 full motion', view: v1Normal },
+    { name: 'V1 reduced motion', view: v1Reduced },
+  ];
+  for (const setup of setups) {
+    setup.view.load(arena, THEMES.graybox);
+    setup.smoke = setup.view.root.getObjectByName('vfx:smoke');
+    setup.embers = setup.view.root.getObjectByName('vfx:embers');
+    assert.ok(
+      setup.smoke && setup.smoke.isInstancedMesh,
+      `${setup.name}: vfx:smoke is an InstancedMesh below the blasts root`,
+    );
+    assert.ok(
+      setup.embers && setup.embers.isInstancedMesh,
+      `${setup.name}: vfx:embers is an InstancedMesh below the blasts root`,
+    );
+  }
+  const v2NormalSmoke = setups[0].smoke;
+  const v2ReducedSmoke = setups[1].smoke;
+  const v1NormalSmoke = setups[2].smoke;
+  const v1ReducedSmoke = setups[3].smoke;
+  const v2NormalEmbers = setups[0].embers;
+  const v2ReducedEmbers = setups[1].embers;
+  const v1NormalEmbers = setups[2].embers;
+  const v1ReducedEmbers = setups[3].embers;
+  const { blasts, events } = mixedBlasts();
+  const frame = (dtMs, frameEvents) => ({
+    prev: null, curr: state, alpha: 1, events: frameEvents,
+    dtMs, zoom: 0.5, pixelsPerMetreAt: () => 20,
+  });
+  for (const setup of setups) setup.view.update(frame(0, events));
+
+  const v2NormalWorst = {
+    smokeTurnAngle: 0,
+    emberStretchDeviation: 0,
+    reachPast: -Infinity,
+  };
+  const v2ReducedWorst = {
+    smokeOffDiagonal: 0,
+    emberSpread: 0,
+    reachPast: -Infinity,
+  };
+  const v1NormalWorst = { smokeTurnAngle: 0, emberSpread: 0 };
+  const v1ReducedWorst = { smokeTurnAngle: 0, emberSpread: 0 };
+
+  const ages = [100, 300, 600];
+  const deltas = [100, 200, 300];
+  for (let step = 0; step < ages.length; step++) {
+    const label = `age ${ages[step]} ms`;
+    for (const setup of setups) setup.view.update(frame(deltas[step], []));
+    for (const setup of setups) {
+      assert.ok(
+        setup.smoke.count > 0 && setup.smoke.visible,
+        `${label} ${setup.name}: smoke is present`,
+      );
+      assert.ok(
+        setup.embers.count > 0 && setup.embers.visible,
+        `${label} ${setup.name}: embers are present`,
+      );
+    }
+    const v2NSmoke = smokeInstanceStats(v2NormalSmoke);
+    const v2RSmoke = smokeInstanceStats(v2ReducedSmoke);
+    const v2NEmber = emberInstanceStats(v2NormalEmbers);
+    const v2REmber = emberInstanceStats(v2ReducedEmbers);
+    const v1NSmoke = smokeInstanceStats(v1NormalSmoke);
+    const v1RSmoke = smokeInstanceStats(v1ReducedSmoke);
+    const v1NEmber = emberInstanceStats(v1NormalEmbers);
+    const v1REmber = emberInstanceStats(v1ReducedEmbers);
+
+    assert.equal(v2RSmoke.count, v2NSmoke.count, `${label}: V2 reduced smoke count`);
+    assert.equal(v2REmber.count, v2NEmber.count, `${label}: V2 reduced ember count`);
+    assertSameNumbers(v2RSmoke.positions, v2NSmoke.positions, `${label}: V2 reduced smoke places`);
+    assertSameNumbers(v2REmber.positions, v2NEmber.positions, `${label}: V2 reduced ember places`);
+    assert.equal(v1RSmoke.count, v1NSmoke.count, `${label}: V1 reduced smoke count`);
+    assert.equal(v1REmber.count, v1NEmber.count, `${label}: V1 reduced ember count`);
+    assertSameNumbers(v1RSmoke.positions, v1NSmoke.positions, `${label}: V1 reduced smoke places`);
+    assertSameNumbers(v1REmber.positions, v1NEmber.positions, `${label}: V1 reduced ember places`);
+
+    v2NormalWorst.smokeTurnAngle = Math.max(v2NormalWorst.smokeTurnAngle, v2NSmoke.maxTurnAngle);
+    v2NormalWorst.emberStretchDeviation = Math.max(
+      v2NormalWorst.emberStretchDeviation, v2NEmber.worstStretchDeviation,
+    );
+    v2NormalWorst.reachPast = Math.max(v2NormalWorst.reachPast, worstSmokeReach(v2NSmoke, blasts));
+    v2ReducedWorst.smokeOffDiagonal = Math.max(
+      v2ReducedWorst.smokeOffDiagonal, v2RSmoke.worstOffDiagonal,
+    );
+    v2ReducedWorst.emberSpread = Math.max(
+      v2ReducedWorst.emberSpread, v2REmber.worstScaleSpread,
+    );
+    v2ReducedWorst.reachPast = Math.max(v2ReducedWorst.reachPast, worstSmokeReach(v2RSmoke, blasts));
+    v1NormalWorst.smokeTurnAngle = Math.max(v1NormalWorst.smokeTurnAngle, v1NSmoke.maxTurnAngle);
+    v1NormalWorst.emberSpread = Math.max(v1NormalWorst.emberSpread, v1NEmber.worstScaleSpread);
+    v1ReducedWorst.smokeTurnAngle = Math.max(v1ReducedWorst.smokeTurnAngle, v1RSmoke.maxTurnAngle);
+    v1ReducedWorst.emberSpread = Math.max(v1ReducedWorst.emberSpread, v1REmber.worstScaleSpread);
+  }
+
+  assert.ok(
+    v2ReducedWorst.smokeOffDiagonal <= 1e-6,
+    `V2 reduced smoke has no turn (worst off-diagonal ${v2ReducedWorst.smokeOffDiagonal})`,
+  );
+  assert.ok(
+    v2ReducedWorst.emberSpread <= 1e-5,
+    `V2 reduced embers have equal scales (worst relative spread ${v2ReducedWorst.emberSpread})`,
+  );
+  assert.ok(
+    v2NormalWorst.smokeTurnAngle > 1e-3,
+    `V2 smoke turns without reduced motion (max angle ${v2NormalWorst.smokeTurnAngle})`,
+  );
+  assert.ok(
+    v2NormalWorst.emberStretchDeviation <= 1e-3,
+    `V2 embers stretch 0.7:2.6:0.7 without reduced motion (worst deviation ${v2NormalWorst.emberStretchDeviation})`,
+  );
+  assert.ok(
+    Math.min(v1NormalWorst.smokeTurnAngle, v1ReducedWorst.smokeTurnAngle) > 1e-3,
+    `V1 smoke turns in both settings (angles ${v1NormalWorst.smokeTurnAngle}, ${v1ReducedWorst.smokeTurnAngle})`,
+  );
+  assert.ok(
+    Math.max(v1NormalWorst.emberSpread, v1ReducedWorst.emberSpread) <= 1e-5,
+    `V1 embers have equal scales in both settings (spreads ${v1NormalWorst.emberSpread}, ${v1ReducedWorst.emberSpread})`,
+  );
+  const worstReach = Math.max(v2NormalWorst.reachPast, v2ReducedWorst.reachPast);
+  assert.ok(
+    worstReach <= 0.001,
+    `V2 soft smoke stays inside the blast radius (worst past ${worstReach} m; full ${v2NormalWorst.reachPast}, reduced ${v2ReducedWorst.reachPast})`,
+  );
+
+  for (const setup of setups) setup.view.dispose();
+  v2NormalCtx.dispose();
+  v2ReducedCtx.dispose();
+  v1NormalCtx.dispose();
+  v1ReducedCtx.dispose();
+  cache.dispose();
+});
+
+test('reduced motion switched in play changes soft smoke and embers on the next update', async () => {
+  const cache = await loadRealAssets();
+  cache.latch();
+  const arena = flatArena();
+  const state = emptyState(arena);
+  const context = makeViewContext();
+  context.scene.userData.frAssets = cache;
+  const view = createBlastsView(context.ctx);
+  view.load(arena, THEMES.graybox);
+  const smoke = view.root.getObjectByName('vfx:smoke');
+  const embers = view.root.getObjectByName('vfx:embers');
+  assert.ok(smoke && smoke.isInstancedMesh, 'vfx:smoke is an InstancedMesh below the blasts root');
+  assert.ok(embers && embers.isInstancedMesh, 'vfx:embers is an InstancedMesh below the blasts root');
+  const { events } = mixedBlasts(9200);
+  const frame = (dtMs, frameEvents) => ({
+    prev: null, curr: state, alpha: 1, events: frameEvents,
+    dtMs, zoom: 0.5, pixelsPerMetreAt: () => 20,
+  });
+  view.update(frame(0, events));
+  view.update(frame(100, []));
+  assert.ok(smoke.count > 0 && smoke.visible, 'smoke is flying before the switch');
+  assert.ok(embers.count > 0 && embers.visible, 'embers are flying before the switch');
+
+  const fullSmoke = smokeInstanceStats(smoke);
+  const fullEmbers = emberInstanceStats(embers);
+  view.setReducedMotion(true);
+  view.update(frame(0, []));
+  const reducedSmoke = smokeInstanceStats(smoke);
+  const reducedEmbers = emberInstanceStats(embers);
+  assert.ok(
+    reducedSmoke.count > 0 && reducedEmbers.count > 0,
+    'effects stay present after switching reduced motion on',
+  );
+  assert.ok(
+    reducedSmoke.worstOffDiagonal <= 1e-6,
+    `smoke turn stops on the next update (off-diagonal ${reducedSmoke.worstOffDiagonal})`,
+  );
+  assert.ok(
+    reducedEmbers.worstScaleSpread <= 1e-5,
+    `ember stretch stops on the next update (spread ${reducedEmbers.worstScaleSpread})`,
+  );
+  assert.equal(reducedSmoke.count, fullSmoke.count, 'smoke count unchanged by reduced motion');
+  assert.equal(reducedEmbers.count, fullEmbers.count, 'ember count unchanged by reduced motion');
+  assertSameNumbers(reducedSmoke.positions, fullSmoke.positions, 'smoke places unchanged by reduced motion');
+  assertSameNumbers(reducedEmbers.positions, fullEmbers.positions, 'ember places unchanged by reduced motion');
+
+  view.setReducedMotion(false);
+  view.update(frame(0, []));
+  const restoredSmoke = smokeInstanceStats(smoke);
+  const restoredEmbers = emberInstanceStats(embers);
+  assert.ok(
+    restoredSmoke.maxTurnAngle > 1e-3,
+    `smoke turn returns on the next update (max angle ${restoredSmoke.maxTurnAngle})`,
+  );
+  assert.ok(
+    restoredEmbers.worstStretchDeviation <= 1e-3 && restoredEmbers.worstScaleSpread > 1e-3,
+    `ember stretch returns on the next update (deviation ${restoredEmbers.worstStretchDeviation}, spread ${restoredEmbers.worstScaleSpread})`,
+  );
+  assert.equal(restoredSmoke.count, fullSmoke.count, 'smoke count unchanged after restoring motion');
+  assert.equal(restoredEmbers.count, fullEmbers.count, 'ember count unchanged after restoring motion');
+  assertSameNumbers(restoredSmoke.positions, fullSmoke.positions, 'smoke places unchanged after restoring motion');
+  assertSameNumbers(restoredEmbers.positions, fullEmbers.positions, 'ember places unchanged after restoring motion');
+
+  view.dispose();
+  context.dispose();
+  cache.dispose();
+});
+
 test('a frame with 48 bombs and 8 blasts costs at most one more draw call', async () => {
   const cache = await loadRealAssets();
   const arena = flatArena();
@@ -887,26 +1243,62 @@ test('a frame with 48 bombs and 8 blasts costs at most one more draw call', asyn
   const renderer = createRenderer({ glFactory: fake.factory, assets: cache });
   renderer.loadArena(arena);
   renderer.resize(1280, 720, 1);
-  renderer.render({
+  const frame = {
     prev: null, curr: state, alpha: 1, events, dtMs: 16.6667,
-  });
+  };
+  renderer.render(frame);
   const bombsRoot = renderer.scene.getObjectByName('bombs');
   const blastsRoot = renderer.scene.getObjectByName('blasts');
   assert.ok(bombsRoot && blastsRoot, 'both view roots exist');
   const spark = fuseSparkMesh(bombsRoot);
   assert.ok(spark && spark.visible && spark.count > 0, 'the spark batch is drawn in this frame');
 
-  const fullCalls = countDrawCalls(bombsRoot) + countDrawCalls(blastsRoot);
+  const bombsCalls = countDrawCalls(bombsRoot);
+  const blastsCalls = countDrawCalls(blastsRoot);
+  assert.equal(
+    blastsCalls, DRAW_CALL_BASELINE.v2BeforeEffects.blasts,
+    'V2 blasts keep exactly 12 draw calls',
+  );
+  assert.ok(
+    bombsCalls <= DRAW_CALL_BASELINE.v2BeforeEffects.bombs + 1,
+    `V2 bombs ${bombsCalls} calls vs baseline ${DRAW_CALL_BASELINE.v2BeforeEffects.bombs} + 1`,
+  );
+  assert.ok(
+    bombsCalls + blastsCalls <= DRAW_CALL_BASELINE.v2BeforeEffects.bombs
+      + DRAW_CALL_BASELINE.v2BeforeEffects.blasts + 1,
+    `V2 frame ${bombsCalls + blastsCalls} calls vs baseline `
+      + `${DRAW_CALL_BASELINE.v2BeforeEffects.bombs + DRAW_CALL_BASELINE.v2BeforeEffects.blasts} + 1`,
+  );
   // Reduced motion turns off only the spark mesh here; the soft blast materials
   // and geometry keep exactly the same nodes and draw calls as before this card.
   renderer.setReducedMotion(true);
   renderer.render({ prev: null, curr: state, alpha: 1, events: [], dtMs: 0 });
-  const beforeCalls = countDrawCalls(bombsRoot) + countDrawCalls(blastsRoot);
-  assert.ok(
-    fullCalls <= beforeCalls + 1,
-    `full frame ${fullCalls} calls vs ${beforeCalls} before this card`,
+  assert.equal(
+    countDrawCalls(bombsRoot), DRAW_CALL_BASELINE.v2BeforeEffects.bombs,
+    'reduced motion leaves 17 bomb calls because only the sparks go away',
   );
-  assert.ok(fullCalls - beforeCalls >= 0, 'the new effects never remove a draw call');
+  assert.equal(
+    countDrawCalls(blastsRoot), DRAW_CALL_BASELINE.v2BeforeEffects.blasts,
+    'reduced motion leaves 12 blast calls',
+  );
+
+  const v1Fake = createFakeGlFactory();
+  const v1Renderer = createRenderer({ glFactory: v1Fake.factory });
+  v1Renderer.loadArena(arena);
+  v1Renderer.resize(1280, 720, 1);
+  v1Renderer.render(frame);
+  const v1BombsRoot = v1Renderer.scene.getObjectByName('bombs');
+  const v1BlastsRoot = v1Renderer.scene.getObjectByName('blasts');
+  assert.ok(v1BombsRoot && v1BlastsRoot, 'both V1 view roots exist');
+  assert.equal(
+    countDrawCalls(v1BombsRoot), DRAW_CALL_BASELINE.v1.bombs,
+    'V1 bombs keep exactly 25 draw calls',
+  );
+  assert.equal(
+    countDrawCalls(v1BlastsRoot), DRAW_CALL_BASELINE.v1.blasts,
+    'V1 blasts keep exactly 12 draw calls',
+  );
 
   renderer.dispose();
+  v1Renderer.dispose();
 });
