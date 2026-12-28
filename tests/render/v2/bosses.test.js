@@ -1,6 +1,6 @@
 // Card V2-2b: Overwick and Grandwick bosses draw their V2 .glb geometry and
-// materials on V1's own nodes. Kilnmaw, V1's poses, stages, flames, target
-// rings, telegraphs and fallbacks stay untouched.
+// materials on V1's own nodes. V1's poses, stages, flames, target rings,
+// telegraphs and fallbacks stay untouched.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -367,7 +367,7 @@ test('fallbacks stay per boss for a missing file, null scene and one missing par
   partMissing.dispose();
 });
 
-test('assets null matches V1 calls and tracker counts and Kilnmaw always stays V1', async () => {
+test('assets null matches V1 calls and tracker counts and missing bosses stay V1', async () => {
   const arena = makeArena();
   const fullCache = await loadRealAssets();
   fullCache.latch();
@@ -381,7 +381,8 @@ test('assets null matches V1 calls and tracker counts and Kilnmaw always stays V
   const missingBoth = await loadRealAssets({
     version: 1,
     assets: V2_MANIFEST.assets.filter(
-      (entry) => entry.id !== 'overwick' && entry.id !== 'grandwick',
+      (entry) => entry.id !== 'overwick' && entry.id !== 'grandwick'
+        && entry.id !== 'kilnmaw',
     ),
   });
   missingBoth.latch();
@@ -424,6 +425,10 @@ test('assets null matches V1 calls and tracker counts and Kilnmaw always stays V
 
   const v1Harness = makeViewHarness({ assets: null, arena });
   const v2Harness = makeViewHarness({ assets: fullCache, arena });
+  const kilnmawSource = readBoss(fullCache, 'kilnmaw');
+  assert.ok(kilnmawSource, 'Kilnmaw asset is readable');
+  const kilnmawParts = ['body', 'eyeOpen', 'eyeClosed', 'closedGrate', 'openDoors'];
+  const kilnmawGeometries = sourceSets(kilnmawSource).geometries;
   for (let stage = 1; stage <= 3; stage++) {
     for (const phase of PHASES) {
       const boss = bossState({
@@ -446,13 +451,40 @@ test('assets null matches V1 calls and tracker counts and Kilnmaw always stays V
         `Kilnmaw stage ${stage} ${phase} keeps V1 calls`,
       );
       const root = v2Harness.view.root.children.find((child) => child.name === 'boss:kilnmaw');
+      let clone = null;
       root.traverse((node) => {
         if (!node.isMesh) return;
-        assert.equal(v2Geometries.has(node.geometry), false,
-          'Kilnmaw mesh never uses a V2 boss geometry');
-        assert.ok(!String(node.material?.name ?? '').startsWith('boss:kilnmaw:v2'),
-          'Kilnmaw has no V2 material clone');
+        const data = node.userData ?? {};
+        if (kilnmawParts.includes(data.part)) {
+          const expected = kilnmawSource.get(`${data.stage}:${data.part}`);
+          assert.ok(expected, `Kilnmaw source ${data.stage}:${data.part} exists`);
+          assertSame(node.geometry, expected.geometry,
+            `Kilnmaw ${data.stage}:${data.part} uses V2 geometry`);
+          assert.equal(node.material?.name, 'boss:kilnmaw:v2',
+            `Kilnmaw ${data.stage}:${data.part} uses the V2 clone`);
+          if (clone) assertSame(node.material, clone, 'Kilnmaw shares one V2 clone');
+          else clone = node.material;
+        } else {
+          const expectedMaterial = data.part === 'beam'
+            ? 'boss:kilnmaw:beam'
+            : data.part === 'floorRing'
+              ? 'boss:kilnmaw:floorRing'
+              : 'boss:kilnmaw:glow';
+          assert.equal(node.material?.name, expectedMaterial,
+            `Kilnmaw ${node.name} keeps its V1 material`);
+          assert.equal(kilnmawGeometries.has(node.geometry), false,
+            `Kilnmaw ${node.name} keeps V1 geometry`);
+          assert.equal(v2Geometries.has(node.geometry), false,
+            `Kilnmaw ${node.name} never uses another boss V2 geometry`);
+        }
       });
+      assert.ok(clone, 'Kilnmaw has a V2 material clone');
+      assert.ok(v2Harness.context.tracker.materials.has(clone),
+        'Kilnmaw V2 clone is tracked');
+      for (const geometry of sourceSets(kilnmawSource).geometries) {
+        assert.equal(v2Harness.context.tracker.geometries.has(geometry), false,
+          'Kilnmaw cache geometry is not owned by the view');
+      }
     }
   }
   v1Harness.view.dispose();
@@ -496,7 +528,7 @@ test('assets latch between arenas: first arena V1, second V2 with the same nodes
   context.shadows.loadArena(arena2);
   view.load(arena2, THEMES.mossgear);
   const countsAfterLoad = context.tracker.counts();
-  assert.equal(countsAfterLoad.materials, countsBefore.materials + 2,
+  assert.equal(countsAfterLoad.materials, countsBefore.materials + 3,
     'each V2 boss gets one material clone on the second load');
   assert.equal(countsAfterLoad.geometries, countsBefore.geometries,
     'dressing adds no tracked geometry');

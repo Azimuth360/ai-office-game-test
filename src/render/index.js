@@ -30,6 +30,7 @@ import { assertImplements } from '../contracts/interfaces.js';
 import { THEMES, getTheme } from '../art/themes.js';
 import { createTextureLibrary } from '../art/textures.js';
 import { createBackdrop } from '../art/backdrops/index.js';
+import { createBackdropArt } from './backdrop-art.js';
 import { CAMERA, createCameraRig } from './camera.js';
 import { createScene } from './scene.js';
 import { createHitstop } from './hitstop.js';
@@ -222,7 +223,8 @@ export function createRenderer({
       view.load(arena, theme);
     }
     // 4. Create the backdrop and add its root only when it is not null.
-    backdrop = createBackdrop({ arena, theme, reducedMotion: reducedMotionValue });
+    backdrop = createBackdropArt({ arena, assets, reducedMotion: reducedMotionValue })
+      ?? createBackdrop({ arena, theme, reducedMotion: reducedMotionValue });
     if (backdrop && backdrop.root !== null && backdrop.root !== undefined) {
       backdropRoot = backdrop.root;
       backdropRoot.userData = { ...(backdropRoot.userData ?? {}), view: 'backdrop' };

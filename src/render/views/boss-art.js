@@ -1,16 +1,17 @@
-// Version 2 boss art: reads Overwick and Grandwick's .glb meshes from the
-// latched asset cache and swaps their geometry and one per-boss material clone
-// onto V1's existing boss nodes. V1 keeps every node, pose, stage, flame,
-// target ring and telegraph; Kilnmaw is never touched.
+// Version 2 boss art: reads Overwick, Grandwick and Kilnmaw's .glb meshes from
+// the latched asset cache and swaps their geometry and one per-boss material
+// clone onto V1's existing boss nodes. V1 keeps every node, pose, stage, flame,
+// target ring, warning and telegraph.
 
 /** Display names used by the boss .glb node naming scheme. */
 const BOSS_NAMES = Object.freeze({
   overwick: 'Overwick',
   grandwick: 'Grandwick',
+  kilnmaw: 'Kilnmaw',
 });
 
-/** V1 part keys in the order used by the boss rigs, mapped to .glb suffixes. */
-const PART_SUFFIX = Object.freeze({
+/** V1 part keys mapped to .glb suffixes for Overwick. */
+const OVERWICK_PARTS = Object.freeze({
   body: 'Body',
   eyeOpen: 'EyeOpen',
   eyeClosed: 'EyeClosed',
@@ -18,7 +19,31 @@ const PART_SUFFIX = Object.freeze({
   hoverCap: 'HoverCap',
 });
 
-const PART_KEYS = Object.freeze(Object.keys(PART_SUFFIX));
+/** V1 part keys mapped to .glb suffixes for Grandwick. */
+const GRANDWICK_PARTS = Object.freeze({
+  body: 'Body',
+  eyeOpen: 'EyeOpen',
+  eyeClosed: 'EyeClosed',
+  normalCap: 'Cap',
+  hoverCap: 'HoverCap',
+});
+
+/** V1 part keys mapped to .glb suffixes for Kilnmaw. */
+const KILNMAW_PARTS = Object.freeze({
+  body: 'Body',
+  eyeOpen: 'EyeOpen',
+  eyeClosed: 'EyeClosed',
+  closedGrate: 'ClosedGrate',
+  openDoors: 'OpenDoors',
+});
+
+/** Frozen part table per boss: V1 part key to .glb mesh suffix. */
+const BOSS_PARTS = Object.freeze({
+  overwick: OVERWICK_PARTS,
+  grandwick: GRANDWICK_PARTS,
+  kilnmaw: KILNMAW_PARTS,
+});
+
 const STAGES = Object.freeze([1, 2, 3]);
 
 /** Models already dressed by this module, so a second call never clones again. */
@@ -42,8 +67,8 @@ function findMesh(scene, name) {
 
 /**
  * Reads the 15 boss part meshes from a latched asset cache. Keys are
- * `${stage}:${part}` with stage 1 to 3 and part body, eyeOpen, eyeClosed,
- * normalCap or hoverCap. Returns null when the asset, scene, any part, its
+ * `${stage}:${part}` with stage 1 to 3 and the part keys of the boss's own
+ * frozen part table. Returns null when the asset, scene, any part, its
  * geometry or its material is missing, or when any material is an array.
  * @param {object|null} assets
  * @param {string} bossId
@@ -51,7 +76,8 @@ function findMesh(scene, name) {
  */
 export function readBoss(assets, bossId) {
   const name = typeof bossId === 'string' ? BOSS_NAMES[bossId] : undefined;
-  if (!name || !assets || typeof assets.get !== 'function') return null;
+  const table = typeof bossId === 'string' ? BOSS_PARTS[bossId] : undefined;
+  if (!name || !table || !assets || typeof assets.get !== 'function') return null;
   let asset;
   try {
     asset = assets.get(bossId);
@@ -62,8 +88,8 @@ export function readBoss(assets, bossId) {
   if (!scene || typeof scene.traverse !== 'function') return null;
   const parts = new Map();
   for (const stage of STAGES) {
-    for (const part of PART_KEYS) {
-      const meshName = `SM_${name}_S${stage}_${PART_SUFFIX[part]}`;
+    for (const part of Object.keys(table)) {
+      const meshName = `SM_${name}_S${stage}_${table[part]}`;
       const mesh = findMesh(scene, meshName);
       if (!mesh || !mesh.geometry) return null;
       const material = mesh.material;
@@ -78,10 +104,11 @@ export function readBoss(assets, bossId) {
 
 /**
  * Dresses one built V1 boss model from the latched V2 asset when every part is
- * available. Finds V1's 15 body, eye and cap meshes below model.pivot first,
- * then clones the shared asset material once, applies the model rim and hands
- * the clone to own, and finally swaps geometry and material on those meshes.
- * Returns false and changes nothing when anything is missing or unusable.
+ * available. Finds V1's 15 body, eye and cap or grate and door meshes below
+ * model.pivot first using the boss's own part table, then clones the shared
+ * asset material once, applies the model rim and hands the clone to own, and
+ * finally swaps geometry and material on those meshes. Returns false and
+ * changes nothing when anything is missing or unusable.
  * @param {object} model
  * @param {object|null} assets
  * @param {(material: object) => void} own
@@ -99,11 +126,13 @@ export function dressBoss(model, assets, own) {
       ? root.name.slice('boss:'.length)
       : model.bossId);
   const bossId = typeof rawId === 'string' ? rawId : '';
-  if (!BOSS_NAMES[bossId]) return false;
+  const table = BOSS_PARTS[bossId];
+  if (!BOSS_NAMES[bossId] || !table) return false;
 
   const source = readBoss(assets, bossId);
   if (!source) return false;
 
+  const partKeys = Object.keys(table);
   const found = new Map();
   let complete = true;
   model.pivot.traverse((node) => {
@@ -111,7 +140,7 @@ export function dressBoss(model, assets, own) {
     const stage = node.userData?.stage;
     const part = node.userData?.part;
     if (!Number.isInteger(stage) || stage < 1 || stage > 3) return;
-    if (typeof part !== 'string' || !Object.prototype.hasOwnProperty.call(PART_SUFFIX, part)) {
+    if (typeof part !== 'string' || !Object.prototype.hasOwnProperty.call(table, part)) {
       return;
     }
     const key = `${stage}:${part}`;
@@ -126,11 +155,11 @@ export function dressBoss(model, assets, own) {
     }
     found.set(key, { mesh: node, v2 });
   });
-  if (!complete || found.size !== 15) return false;
+  if (!complete || found.size !== STAGES.length * partKeys.length) return false;
 
   const pairs = [];
   for (const stage of STAGES) {
-    for (const part of PART_KEYS) {
+    for (const part of partKeys) {
       const entry = found.get(`${stage}:${part}`);
       if (!entry) return false;
       pairs.push(entry);

@@ -35,6 +35,39 @@ const DYNAMIC_PROP_MESH_LIMIT = 8;
 const PROP_KIND_INDEX = Object.freeze(
   Object.fromEntries(Object.keys(PROPS).map((kind, index) => [kind, index])),
 );
+/** Frozen pillar kits per arena: asset id, mesh name and centred size in metres. */
+const PILLAR_KITS = Object.freeze({
+  mossgear: Object.freeze({
+    asset: 'mossgear.pillar', mesh: 'SM_Mossgear_Pillar',
+    size: Object.freeze({ x: 0.8, y: 3, z: 0.8 }),
+  }),
+  tidelock: Object.freeze({
+    asset: 'tidelock.kit', mesh: 'SM_Tidelock_Pillar',
+    size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+  }),
+  cinderkettle: Object.freeze({
+    asset: 'cinderkettle.kit', mesh: 'SM_Cinderkettle_Pillar',
+    size: Object.freeze({ x: 2, y: 1.5, z: 0.6 }),
+  }),
+  nullspire: Object.freeze({
+    asset: 'nullspire.kit', mesh: 'SM_Nullspire_Pillar',
+    size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+  }),
+  wickwell: Object.freeze({
+    asset: 'wickwell.kit', mesh: 'SM_Wickwell_Pillar',
+    size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+  }),
+  clockloft: Object.freeze({
+    asset: 'clockloft.kit', mesh: 'SM_Clockloft_Pillar',
+    size: Object.freeze({ x: 0.8, y: 1.5, z: 0.8 }),
+  }),
+});
+/** Mesh names of the three prop kinds inside props.web.glb. */
+const PROP_ART_MESHES = Object.freeze({
+  barrel: 'SM_Prop_Barrel',
+  crystal: 'SM_Prop_Crystal',
+  mine: 'SM_Prop_Mine',
+});
 
 function sizeKey(size) {
   return `${size.x},${size.y},${size.z}`;
@@ -157,6 +190,7 @@ export function createDestructionView(ctx) {
   let solidSetCache = new Map();
   let crateArt = null;
   let pillarArt = null;
+  let propArt = null;
   let lastUpdateTick = null;
 
   // Reusable update scratch.
@@ -244,6 +278,7 @@ export function createDestructionView(ctx) {
     solidSetCache = new Map();
     crateArt = null;
     pillarArt = null;
+    propArt = null;
     primedMaterials = [];
     heavyBands = null;
     warningChevrons = null;
@@ -812,6 +847,10 @@ export function createDestructionView(ctx) {
     }));
     batchArmedMaterial.name = 'destruction:propBatch:armed';
     batchArmedMaterial.userData = { part: 'propBatch', status: 'armed' };
+    if (propArt) {
+      batchArmedMaterial.map = propArt.material.map;
+      batchArmedMaterial.normalMap = propArt.material.normalMap;
+    }
     const batchPrimedMaterial = ownMaterial(new THREE.MeshStandardMaterial({
       color: '#FFFFFF', vertexColors: true, roughness: 0.34, metalness: 0.3,
       emissive: '#FF8A2B', emissiveIntensity: 1.2, transparent: true, opacity: 0.96,
@@ -943,9 +982,30 @@ export function createDestructionView(ctx) {
     dustGeometry = ownGeometry(new THREE.IcosahedronGeometry(0.18, 1));
     dustGeometry.name = 'destructionDust';
 
+    propArt = null;
+    const propMeshes = assetMeshesOf(
+      assetsOf(scene), 'props', Object.values(PROP_ART_MESHES),
+    );
+    if (propMeshes) {
+      const material = materialOfMesh(propMeshes[PROP_ART_MESHES.barrel])
+        ?? materialOfMesh(propMeshes[PROP_ART_MESHES.crystal])
+        ?? materialOfMesh(propMeshes[PROP_ART_MESHES.mine]);
+      if (material) {
+        propArt = {
+          material,
+          geometries: {
+            barrel: propMeshes[PROP_ART_MESHES.barrel].geometry,
+            crystal: propMeshes[PROP_ART_MESHES.crystal].geometry,
+            mine: propMeshes[PROP_ART_MESHES.mine].geometry,
+          },
+        };
+      }
+    }
     const propGeometries = {};
     for (const kind of Object.keys(PROPS)) {
-      propGeometries[kind] = ownGeometry(createPropGeometry(kind));
+      propGeometries[kind] = propArt
+        ? propArt.geometries[kind]
+        : ownGeometry(createPropGeometry(kind));
     }
     const triggerRingGeometry = ownGeometry(createPropTriggerRingGeometry());
     propGeometriesRef = propGeometries;
@@ -1074,16 +1134,19 @@ export function createDestructionView(ctx) {
       }
     }
     pillarArt = null;
-    if (arena.id === 'mossgear') {
+    const pillarKit = Object.hasOwn(PILLAR_KITS, arena.id) ? PILLAR_KITS[arena.id] : null;
+    if (pillarKit) {
       const pillarMeshes = assetMeshesOf(
-        assetsOf(scene), 'mossgear.pillar', ['SM_Mossgear_Pillar'],
+        assetsOf(scene), pillarKit.asset, [pillarKit.mesh],
       );
       if (pillarMeshes) {
-        const node = pillarMeshes.SM_Mossgear_Pillar;
+        const node = pillarMeshes[pillarKit.mesh];
         const material = materialOfMesh(node);
         if (material) {
           const scaled = node.geometry.clone();
-          scaled.applyMatrix4(new THREE.Matrix4().makeScale(1 / 0.8, 1 / 3, 1 / 0.8));
+          scaled.applyMatrix4(new THREE.Matrix4().makeScale(
+            1 / pillarKit.size.x, 1 / pillarKit.size.y, 1 / pillarKit.size.z,
+          ));
           scaled.name = 'destructionPillarUnit';
           scaled.computeBoundingBox();
           scaled.computeBoundingSphere();
@@ -1098,6 +1161,10 @@ export function createDestructionView(ctx) {
       const pair = createPropMaterials(kind, theme);
       pair.armed = ownMaterial(pair.armed);
       pair.primed = ownMaterial(pair.primed);
+      if (propArt) {
+        pair.armed.map = propArt.material.map;
+        pair.armed.normalMap = propArt.material.normalMap;
+      }
       const base = Number.isFinite(pair.primed.emissiveIntensity) ? pair.primed.emissiveIntensity : 1;
       pair.primed.userData = { ...pair.primed.userData, baseEmissive: base };
       primedMaterials.push(pair.primed);

@@ -14,6 +14,7 @@ import { createChevronGeometry } from '../../art/cover.js';
 import {
   colored, coloredMaterial, flatDisc, flatRing, mergeColored,
 } from '../../art/bosses/kit.js';
+import { assetsOf, meshOf } from '../assets/index.js';
 import { listOf, unit, viewResources } from './common.js';
 
 const CONVEYOR_CAPACITY = 512;
@@ -26,6 +27,17 @@ const DROP_MARKER_RIM_INNER = 0.36;
 const DROP_MARKER_BELT_REACH = 0.05; // a belt lies this close to the floor that it runs on
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
+/** Mesh names of the two bounce pad parts inside props.web.glb. */
+const PAD_ART_MESHES = Object.freeze({
+  pad: 'SM_Hazard_BouncePad',
+  spring: 'SM_Hazard_BounceSpring',
+});
+
+/** Returns the first material on a mesh, or null. */
+function materialOfMesh(mesh) {
+  const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  return material ?? null;
+}
 
 function hash01(a, b) {
   let x = (Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) + Math.imul(b | 0, 0xc2b2ae35)) >>> 0;
@@ -404,8 +416,23 @@ export function createHazardsView(ctx) {
     unitBox = ownGeometry(new THREE.BoxGeometry(1, 1, 1));
     unitBox.name = 'hazardUnitBox';
     const chevronGeometry = ownGeometry(createChevronGeometry());
-    padGeometry = ownGeometry(createBouncePadGeometry());
-    springGeometry = ownGeometry(createBounceSpringGeometry());
+    const assets = assetsOf(scene);
+    const padMesh = meshOf(assets, 'props', PAD_ART_MESHES.pad);
+    const springMesh = meshOf(assets, 'props', PAD_ART_MESHES.spring);
+    let padArt = null;
+    if (padMesh?.geometry && springMesh?.geometry) {
+      const material = materialOfMesh(padMesh) ?? materialOfMesh(springMesh);
+      if (material) {
+        padArt = { pad: padMesh.geometry, spring: springMesh.geometry, material };
+      }
+    }
+    if (padArt) {
+      padGeometry = padArt.pad;
+      springGeometry = padArt.spring;
+    } else {
+      padGeometry = ownGeometry(createBouncePadGeometry());
+      springGeometry = ownGeometry(createBounceSpringGeometry());
+    }
     lavaGeometry = ownGeometry(createLavaGeometry());
     tideGeometry = ownGeometry(createTideWaterGeometry());
     const streakGeometry = ownGeometry(createGustStreakGeometry());
@@ -417,6 +444,14 @@ export function createHazardsView(ctx) {
       if (!material.userData) material.userData = {};
       material.userData.part = 'hazardMaterial';
       material.userData.materialKey = key;
+    }
+    if (padArt) {
+      for (const key of ['bouncePadIdle', 'bouncePadActive', 'bounceSpring']) {
+        const material = materials[key];
+        if (!material) continue;
+        material.map = padArt.material.map;
+        material.normalMap = padArt.material.normalMap;
+      }
     }
 
     conveyorChevrons = buildBatch(
