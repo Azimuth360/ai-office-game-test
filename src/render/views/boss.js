@@ -9,6 +9,8 @@ import { buildBoss } from '../../art/bosses/index.js';
 import { createTelegraphSet, TELEGRAPH_RADII } from '../../art/bosses/telegraphs.js';
 import { clamp01, num } from '../../art/bosses/kit.js';
 import { unit, viewResources } from './common.js';
+import { assetsOf } from '../assets/index.js';
+import { dressBoss } from './boss-art.js';
 
 const SPIN_TICKS = 60; // how long the spin attack lasts in every BossDef
 const BOSS_IDS = Object.freeze(['overwick', 'kilnmaw', 'grandwick']);
@@ -84,6 +86,7 @@ export function createBossView(ctx) {
   let telegraphs = null;
   const ownedGeometries = new Set();
   const ownedMaterials = new Set();
+  const dressed = new Set();
 
   function ownGeometry(geometry) {
     if (!geometry || ownedGeometries.has(geometry)) return;
@@ -174,6 +177,17 @@ export function createBossView(ctx) {
     if (shadows && typeof shadows.hide === 'function') shadows.hide('boss');
   }
 
+  function dressAll() {
+    if (!built) return;
+    const assets = assetsOf(scene);
+    for (const id of BOSS_IDS) {
+      if (dressed.has(id)) continue;
+      const model = models.get(id);
+      if (!model) continue;
+      if (dressBoss(model, assets, ownMaterial)) dressed.add(id);
+    }
+  }
+
   function ensureBuilt() {
     if (built) return;
     built = true;
@@ -187,6 +201,7 @@ export function createBossView(ctx) {
     }
     telegraphs = createTelegraphSet();
     registerObject(telegraphs.root);
+    dressAll();
   }
 
   /**
@@ -472,6 +487,7 @@ export function createBossView(ctx) {
     activeModel = null;
     hitFlash = 0;
     applyRimArena();
+    if (built) dressAll();
   }
 
   /** @param {object} [frame] */
@@ -584,6 +600,7 @@ export function createBossView(ctx) {
     for (const material of ownedMaterials) res.releaseMaterial(material);
     ownedGeometries.clear();
     ownedMaterials.clear();
+    dressed.clear();
     models.clear();
     telegraphs = null;
     activeModel = null;
