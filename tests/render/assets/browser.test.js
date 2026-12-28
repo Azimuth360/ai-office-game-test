@@ -151,6 +151,45 @@ test('every real file parses with its authored mesh names and maps', async () =>
       'SM_Grandwick_S3_Body', 'SM_Grandwick_S3_EyeOpen', 'SM_Grandwick_S3_EyeClosed',
       'SM_Grandwick_S3_Cap', 'SM_Grandwick_S3_HoverCap',
     ],
+    'tidelock.kit': ['SM_Tidelock_Floor', 'SM_Tidelock_Wall', 'SM_Tidelock_Pillar'],
+    'tidelock.backdrop': [
+      'SM_Tidelock_Backdrop_Far', 'SM_Tidelock_Backdrop_Left',
+      'SM_Tidelock_Backdrop_Right', 'SM_Tidelock_Backdrop_Move',
+    ],
+    'cinderkettle.kit': [
+      'SM_Cinderkettle_Floor', 'SM_Cinderkettle_Wall', 'SM_Cinderkettle_Pillar',
+    ],
+    'cinderkettle.backdrop': [
+      'SM_Cinderkettle_Backdrop_Far', 'SM_Cinderkettle_Backdrop_Left',
+      'SM_Cinderkettle_Backdrop_Right', 'SM_Cinderkettle_Backdrop_Move',
+    ],
+    'nullspire.kit': ['SM_Nullspire_Floor', 'SM_Nullspire_Wall', 'SM_Nullspire_Pillar'],
+    'nullspire.backdrop': [
+      'SM_Nullspire_Backdrop_Far', 'SM_Nullspire_Backdrop_Left',
+      'SM_Nullspire_Backdrop_Right', 'SM_Nullspire_Backdrop_Move',
+    ],
+    'wickwell.kit': ['SM_Wickwell_Floor', 'SM_Wickwell_Wall', 'SM_Wickwell_Pillar'],
+    'wickwell.backdrop': [
+      'SM_Wickwell_Backdrop_Far', 'SM_Wickwell_Backdrop_Left',
+      'SM_Wickwell_Backdrop_Right', 'SM_Wickwell_Backdrop_Move',
+    ],
+    'clockloft.kit': ['SM_Clockloft_Floor', 'SM_Clockloft_Wall', 'SM_Clockloft_Pillar'],
+    'clockloft.backdrop': [
+      'SM_Clockloft_Backdrop_Far', 'SM_Clockloft_Backdrop_Left',
+      'SM_Clockloft_Backdrop_Right', 'SM_Clockloft_Backdrop_Move',
+    ],
+    kilnmaw: [
+      'SM_Kilnmaw_S1_Body', 'SM_Kilnmaw_S1_EyeOpen', 'SM_Kilnmaw_S1_EyeClosed',
+      'SM_Kilnmaw_S1_ClosedGrate', 'SM_Kilnmaw_S1_OpenDoors',
+      'SM_Kilnmaw_S2_Body', 'SM_Kilnmaw_S2_EyeOpen', 'SM_Kilnmaw_S2_EyeClosed',
+      'SM_Kilnmaw_S2_ClosedGrate', 'SM_Kilnmaw_S2_OpenDoors',
+      'SM_Kilnmaw_S3_Body', 'SM_Kilnmaw_S3_EyeOpen', 'SM_Kilnmaw_S3_EyeClosed',
+      'SM_Kilnmaw_S3_ClosedGrate', 'SM_Kilnmaw_S3_OpenDoors',
+    ],
+    props: [
+      'SM_Prop_Barrel', 'SM_Prop_Crystal', 'SM_Prop_Mine',
+      'SM_Hazard_BouncePad', 'SM_Hazard_BounceSpring',
+    ],
   };
   for (const entry of V2_MANIFEST.assets) {
     const asset = cache.get(entry.id);

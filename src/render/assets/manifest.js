@@ -1,4 +1,4 @@
-// Version 2 art manifest. The shipped manifest lists the fifteen .glb files
+// Version 2 art manifest. The shipped manifest lists the twenty-seven .glb files
 // under assets/v2/. Entries are plain data and validated before any file is
 // fetched; a bad manifest fails every asset without fetching anything.
 import { deepFreeze, ENUMS } from '../../contracts/constants.js';
@@ -6,7 +6,7 @@ import { deepFreeze, ENUMS } from '../../contracts/constants.js';
 /** Largest allowed .glb file size in bytes. */
 export const MAX_GLB_BYTES = 8388608;
 
-/** The shipped manifest. It is deeply frozen and holds fifteen assets. */
+/** The shipped manifest. It is deeply frozen and holds twenty-seven assets. */
 export const V2_MANIFEST = deepFreeze({
   version: 1,
   assets: [
@@ -113,6 +113,90 @@ export const V2_MANIFEST = deepFreeze({
       file: 'grandwick.web.glb',
       bytes: 6196116,
       sha256: '6f089c587f132d16e71634109fd86eac3be3b4eeabdb234eae56aec1712cd537',
+      group: 'core',
+    },
+    {
+      id: 'tidelock.kit',
+      file: 'tidelock-kit.web.glb',
+      bytes: 1152972,
+      sha256: 'c99f9c92beaa87d931e94bb8e1f075cdc2c2eb3d905a6842594aa083c111848c',
+      group: 'tidelock',
+    },
+    {
+      id: 'tidelock.backdrop',
+      file: 'tidelock-backdrop.web.glb',
+      bytes: 1049252,
+      sha256: '15b71a0c80bc3cf3e4599b68e503c96f8189613537d0115a5c34a4f0c726d1f4',
+      group: 'tidelock',
+    },
+    {
+      id: 'cinderkettle.kit',
+      file: 'cinderkettle-kit.web.glb',
+      bytes: 1378248,
+      sha256: 'ea9bce178230ea96ba3f62148ac38eec876af1298c3cd425fead0b57da3e8d87',
+      group: 'cinderkettle',
+    },
+    {
+      id: 'cinderkettle.backdrop',
+      file: 'cinderkettle-backdrop.web.glb',
+      bytes: 1050828,
+      sha256: '7a1d16fa42999bfa1c5d287a0dc4a7e9f89992d0a44a789678af17f731e0e8dc',
+      group: 'cinderkettle',
+    },
+    {
+      id: 'nullspire.kit',
+      file: 'nullspire-kit.web.glb',
+      bytes: 1070888,
+      sha256: 'd2e2761466bda18b4b2cb77992a2478575e8ec105b376d09f42021febbca2164',
+      group: 'nullspire',
+    },
+    {
+      id: 'nullspire.backdrop',
+      file: 'nullspire-backdrop.web.glb',
+      bytes: 977032,
+      sha256: 'fa8625426c7c59d3ee9bcbce55e541a8ffb5cd994d1889fa486cc3b17911bb34',
+      group: 'nullspire',
+    },
+    {
+      id: 'wickwell.kit',
+      file: 'wickwell-kit.web.glb',
+      bytes: 1182440,
+      sha256: '642336bf10fc1a002bb03adfbe04ce49adcfc248a4397e2a48c6cabb766b1580',
+      group: 'wickwell',
+    },
+    {
+      id: 'wickwell.backdrop',
+      file: 'wickwell-backdrop.web.glb',
+      bytes: 1195060,
+      sha256: '9f8baa81433e77b589062a5563de70f79ddae77edfe80a1c11e8419e53465738',
+      group: 'wickwell',
+    },
+    {
+      id: 'clockloft.kit',
+      file: 'clockloft-kit.web.glb',
+      bytes: 1730708,
+      sha256: '4ad7a639e6b2f0832bbb697924304484830aedd116a301e05eb0398955f6c63f',
+      group: 'clockloft',
+    },
+    {
+      id: 'clockloft.backdrop',
+      file: 'clockloft-backdrop.web.glb',
+      bytes: 1237376,
+      sha256: '026f33b8cc020feeadd6f1ecfadcd1de013bce8cca376445ad5030b975752855',
+      group: 'clockloft',
+    },
+    {
+      id: 'kilnmaw',
+      file: 'kilnmaw.web.glb',
+      bytes: 6173008,
+      sha256: '92b3ab9de440fbeb470f629a2f21481a9e1b312231785202ca83ec73529890f8',
+      group: 'core',
+    },
+    {
+      id: 'props',
+      file: 'props.web.glb',
+      bytes: 602040,
+      sha256: 'd6999ff1c2dca057f78283303896a6e4d8b49b58acf1b8de76ff7412db68901f',
       group: 'core',
     },
   ],
