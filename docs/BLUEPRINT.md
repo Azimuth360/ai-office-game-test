@@ -45,7 +45,7 @@ The verified runtime inventory overrides the earlier TypeScript/bundler proposal
 | 3D | Three.js r170 at `vendor/three/three.module.min.js`, bare specifier `three` through an importmap |
 | Tests | `node --test` on Node v24.24.0, `node:assert/strict` |
 | Build | None. Serve the folder: `python3 -m http.server 8080` |
-| Dependencies | None. No npm install, no CDN, no network, no binary assets |
+| Dependencies | Default Version 1 is procedural and zero-binary. `?art=v2` may use optional local `.glb` assets served from this folder. Still no npm install, no CDN or network. |
 | Verification | `verify.sh` enters bubblewrap with the Node runtime mounted read-only |
 
 There is no browser in the sandbox. Workers must never claim visual or audible verification; that happens at the wave gates in section 8.
@@ -1249,7 +1249,7 @@ Card id `wave1-foundation`. The text between the markers is under 7,500 characte
 Build the foundation of FUSE RIOT, an original spherical-blast 3D arena game: frozen contracts, offline verification and a tiny playable graybox. Not the full game.
 
 HARD RULES
-- Vanilla ES Modules, JSDoc, ES2024. No TypeScript, bundler, npm install, CDN, network or binary assets.
+- Vanilla ES Modules, JSDoc, ES2024. No TypeScript, bundler, npm install, CDN or network. The default is Version 1, procedural and zero-binary; ?art=v2 may use optional local .glb assets served from this folder.
 - vendor/three/three.module.min.js (Three.js r170) is already on main. Never edit vendor/** or docs/**.
 - The franchise word made by joining "bomber" and "man" must never appear in code, text, names or commits, in any case or spacing. Use no names from existing games.
 - Edit only: index.html package.json README.md verify.sh src/main.js src/contracts/** src/boot/** tools/** tests/contracts/** tests/boot/**

@@ -62,10 +62,12 @@ const VIEW_FACTORIES = Object.freeze([
  * Creates the renderer. All rendering state is headless-safe: tests inject a
  * fake WebGL renderer through glFactory and run with no DOM.
  * @param {{ canvas?: object|null, reducedMotion?: boolean,
- *   glFactory?: (options: object) => object }} [options]
+ *   glFactory?: (options: object) => object, assets?: object|null }} [options]
  * @returns {import('../contracts/interfaces.js').Renderer}
  */
-export function createRenderer({ canvas = null, reducedMotion = false, glFactory = null } = {}) {
+export function createRenderer({
+  canvas = null, reducedMotion = false, glFactory = null, assets = null,
+} = {}) {
   let reducedMotionValue = reducedMotion === true;
   let width = 1;
   let height = 1;
@@ -101,6 +103,10 @@ export function createRenderer({ canvas = null, reducedMotion = false, glFactory
   const sceneBundle = createScene({ theme, reducedMotion: reducedMotionValue });
   const scene = sceneBundle.scene;
   const tracker = createResourceTracker(scene);
+  if (assets !== null && assets !== undefined) {
+    if (!scene.userData) scene.userData = {};
+    scene.userData.frAssets = assets;
+  }
   const textures = createTextureLibrary({ tracker });
   const shadows = createShadows({
     scene, textures, tracker, reducedMotion: reducedMotionValue,
@@ -160,6 +166,7 @@ export function createRenderer({ canvas = null, reducedMotion = false, glFactory
    */
   function loadArena(nextArena) {
     if (disposed) return;
+    if (assets && typeof assets.latch === 'function') assets.latch();
     // 1. Dispose the old backdrop and remove its root.
     disposeBackdrop();
     // 2. Dispose the old arena mesh; the new one is built below.
@@ -288,6 +295,7 @@ export function createRenderer({ canvas = null, reducedMotion = false, glFactory
       if (view.root && view.root.parent) view.root.parent.remove(view.root);
       view.dispose();
     }
+    if (assets && typeof assets.dispose === 'function') assets.dispose();
     if (shadows && typeof shadows.dispose === 'function') shadows.dispose();
     textures.dispose();
     tracker.disposeAll();
@@ -323,6 +331,7 @@ export function createRenderer({ canvas = null, reducedMotion = false, glFactory
     get theme() { return theme; },
     get arena() { return arena; },
     get gl() { return gl; },
+    get assets() { return assets; },
   };
   assertImplements('Renderer', renderer);
   return renderer;

@@ -130,6 +130,14 @@ joins the room gets the first seat. Each other player takes theirs with their ow
 - Every computer runs the same simulation, and the game compares them while it plays. If they ever
   differ, the match stops with a message instead of going on with two different results.
 
+## Art versions
+
+Version 1 is the default and draws the procedural art with no asset files. Add `?art=v2` to
+the page address to use Version 2, which draws `.glb` files from `assets/v2/` where they
+exist in the manifest and falls back to the procedural picture elsewhere. Art changes only
+your own screen, so online players may mix Version 1 and Version 2. New art appears when an
+arena loads, not during a match.
+
 ## What is saved, and how to start over
 
 - The player profile is saved in browser `localStorage` under `fuse-riot.profile`. It
@@ -175,6 +183,10 @@ console returns the current or last match's replay as a JSON string:
 `playReplay(JSON.parse(text), { createSim, createBot, createBossBrain, getArena })`.
 The replay records the exact human inputs passed to the match after the transport and press
 buffer, so playing it back reproduces the match hash, tick count and result.
+
+With `?debug=1` the page also defines `window.fuseRiotArt()`. Calling it returns a JSON
+string with the active art mode and the Version 2 asset cache status; in Version 1 it returns
+`{"mode":"v1"}`.
 
 ## Verify
 

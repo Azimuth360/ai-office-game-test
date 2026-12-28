@@ -4,6 +4,7 @@ import { TITLE } from './contracts/constants.js';
 import { assertImplements } from './contracts/interfaces.js';
 import { createSim } from './sim/index.js';
 import { createRenderer } from './render/index.js';
+import { createBrowserAssets } from './render/assets/index.js';
 import { createInput } from './input/index.js';
 import { createBot, createBossBrain } from './ai/index.js';
 import { getArena, listArenas } from './arenas/index.js';
@@ -12,7 +13,8 @@ import { createLocalTransport, createPressBuffer } from './net/index.js';
 import { createUI } from './ui/index.js';
 import { createAudio } from './audio/index.js';
 import {
-  createBrowserInput, createBrowserRenderer, createTouchOverlay, readLocalSeats, readStorage,
+  createBrowserInput, createBrowserRenderer, createTouchOverlay, readArtMode, readLocalSeats,
+  readStorage,
   touchControlsActive,
 } from './app/browser.js';
 import { showError } from './app/error-box.js';
@@ -136,10 +138,28 @@ function start() {
     if (typeof factory !== 'function') throw new Error(`missing factory ${name}`);
   }
 
+  const artMode = readArtMode(window);
+  let assets = null;
+  if (artMode === 'v2') {
+    try {
+      assets = createBrowserAssets({
+        fetch: window.fetch.bind(window),
+        warn: (message) => console.warn(message),
+      });
+      const preloading = assets.preload();
+      if (preloading && typeof preloading.then === 'function') {
+        preloading.then(undefined, () => {});
+      }
+    } catch {
+      assets = null;
+    }
+  }
+
   const renderer = assertImplements('Renderer', createBrowserRenderer({
     window,
     canvas,
     createRenderer,
+    assets,
   }));
   const input = assertImplements('InputSource', createBrowserInput({
     window,
@@ -184,6 +204,10 @@ function start() {
 
   if (debug) {
     window.fuseRiotReplay = () => JSON.stringify(play.getReplay());
+    window.fuseRiotArt = () => JSON.stringify({
+      mode: artMode,
+      ...(assets ? assets.status() : {}),
+    });
   }
 
   /** Unlocks audio from a user gesture. Safe to repeat; a rejected promise is ignored. */

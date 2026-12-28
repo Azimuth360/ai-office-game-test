@@ -29,6 +29,21 @@ export function readLocalSeats(win) {
 }
 
 /**
+ * Reads ?art=v2 from the address. Everything else draws the procedural Version 1 picture.
+ * @param {object|null|undefined} win
+ * @returns {'v1'|'v2'} the accepted art version
+ */
+export function readArtMode(win) {
+  try {
+    const value = new URLSearchParams(win?.location?.search ?? '').get('art');
+    if (value === 'v2') return 'v2';
+  } catch {
+    // A malformed address simply means Version 1.
+  }
+  return 'v1';
+}
+
+/**
  * Reads the reduced-motion media query without letting a browser quirk stop startup.
  * @param {object|null|undefined} win
  * @returns {boolean}
@@ -68,14 +83,17 @@ export function createBrowserInput({ window: win, createInput }) {
 /**
  * Builds the Renderer from a window-like object and a canvas. Renderer failures propagate so the caller can
  * put their message in the error box.
- * @param {{window: object, canvas: object, createRenderer: (options: object) => object}} options
+ * @param {{window: object, canvas: object, createRenderer: (options: object) => object,
+ *   assets?: object|null}} options
  * @returns {object} the Renderer
  */
-export function createBrowserRenderer({ window: win, canvas, createRenderer }) {
-  return createRenderer({
+export function createBrowserRenderer({ window: win, canvas, createRenderer, assets = null }) {
+  const options = {
     canvas,
     reducedMotion: readReducedMotion(win),
-  });
+  };
+  if (assets !== null && assets !== undefined) options.assets = assets;
+  return createRenderer(options);
 }
 
 /**
