@@ -56,6 +56,7 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
   const fog = new THREE.Fog(theme.fog, 40, 150);
   scene.fog = fog;
   scene.background = asColor(theme.sky);
+  scene.environmentIntensity = 1;
 
   let currentTheme = theme;
   let reduced = reducedMotion === true;
@@ -96,7 +97,25 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
     reduced = on === true;
   }
 
+  /**
+   * Applies the Version 2 environment map with its dimmer lights, or restores
+   * the Version 1 levels when the texture is null.
+   * @param {object|null} texture
+   */
+  function setEnvironment(texture) {
+    if (texture) {
+      scene.environment = texture;
+      scene.environmentIntensity = 0.3;
+      hemisphere.intensity = 0.4;
+    } else {
+      scene.environment = null;
+      scene.environmentIntensity = 1;
+      hemisphere.intensity = 1.15;
+    }
+  }
+
   function dispose() {
+    setEnvironment(null);
     scene.remove(hemisphere, keyLight, keyLight.target);
     if (typeof scene.clear === 'function') scene.clear();
     scene.fog = null;
@@ -110,6 +129,7 @@ export function createScene({ theme = getTheme('graybox'), reducedMotion = false
     fog,
     get theme() { return currentTheme; },
     setTheme,
+    setEnvironment,
     update,
     setReducedMotion,
     dispose,

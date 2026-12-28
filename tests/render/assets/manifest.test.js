@@ -38,11 +38,20 @@ function listGlbs(dir) {
   return found.sort();
 }
 
-test('the shipped manifest is valid, empty and deeply frozen', () => {
+test('the shipped manifest has 8 entries and is deeply frozen', () => {
   assert.equal(validateManifest(V2_MANIFEST).length, 0);
-  assert.deepEqual(V2_MANIFEST, { version: 1, assets: [] });
+  assert.equal(V2_MANIFEST.version, 1);
+  assert.equal(V2_MANIFEST.assets.length, 8);
+  assert.deepEqual(
+    V2_MANIFEST.assets.map((entry) => entry.id),
+    [
+      'bomb.tier1', 'bomb.tier2', 'bomb.tier3', 'crate', 'tuggs',
+      'mossgear.floor', 'mossgear.wall', 'mossgear.pillar',
+    ],
+  );
   assert.ok(Object.isFrozen(V2_MANIFEST));
   assert.ok(Object.isFrozen(V2_MANIFEST.assets));
+  for (const entry of V2_MANIFEST.assets) assert.ok(Object.isFrozen(entry));
   assert.notEqual(validateManifest(V2_MANIFEST), validateManifest(V2_MANIFEST));
 });
 

@@ -9,13 +9,37 @@ export { V2_MANIFEST, validateManifest, MAX_GLB_BYTES, inspectGlb, parseGlb, cre
 /**
  * Builds the browser asset cache. Bytes are fetched relative to assets/v2/ on
  * this same origin; a missing or failed file fails only that asset.
- * @param {{ fetch?: Function, warn?: (message: string) => void }} [options]
+ * @param {{ fetch?: Function, warn?: (message: string) => void, manifest?: object }} [options]
  * @returns {ReturnType<typeof createAssetCache>}
  */
-export function createBrowserAssets({ fetch, warn } = {}) {
+export function createBrowserAssets({ fetch, warn, manifest = V2_MANIFEST } = {}) {
   const fetcher = typeof fetch === 'function' ? fetch : globalThis.fetch;
+  const problems = validateManifest(manifest);
+  if (problems.length > 0) {
+    const reason = `invalid manifest: ${problems.join('; ')}`;
+    const rawAssets = Array.isArray(manifest?.assets) ? manifest.assets : [];
+    const entries = rawAssets.map((entry, index) => ({
+      id: typeof entry?.id === 'string' && entry.id.length > 0
+        ? entry.id
+        : `assets[${index}]`,
+      file: typeof entry?.file === 'string' ? entry.file : '',
+      bytes: Number.isInteger(entry?.bytes) ? entry.bytes : 0,
+      sha256: typeof entry?.sha256 === 'string' ? entry.sha256 : '',
+      group: typeof entry?.group === 'string' ? entry.group : 'core',
+    }));
+    return createAssetCache({
+      manifest: { version: 1, assets: entries },
+      loadBytes: async () => {
+        throw new Error(reason);
+      },
+      parse: () => {
+        throw new Error(reason);
+      },
+      warn,
+    });
+  }
   return createAssetCache({
-    manifest: V2_MANIFEST,
+    manifest,
     loadBytes: async (entry) => {
       const url = new URL(entry.file, new URL('../../../assets/v2/', import.meta.url));
       const response = await fetcher(url, {
@@ -40,4 +64,25 @@ export function createBrowserAssets({ fetch, warn } = {}) {
  */
 export function assetsOf(scene) {
   return scene?.userData?.frAssets ?? null;
+}
+
+/**
+ * Returns the mesh with the given name inside a latched asset, or null.
+ * Missing assets, a null scene or a missing name all return null.
+ * @param {object|null} assets
+ * @param {string} id
+ * @param {string} name
+ * @returns {object|null}
+ */
+export function meshOf(assets, id, name) {
+  if (!assets || typeof assets.get !== 'function') return null;
+  const asset = assets.get(id);
+  const scene = asset?.scene ?? null;
+  if (!scene || typeof scene.traverse !== 'function') return null;
+  let found = null;
+  scene.traverse((node) => {
+    if (found) return;
+    if (node && node.isMesh === true && node.name === name) found = node;
+  });
+  return found;
 }

@@ -193,8 +193,18 @@ export async function parseGlb(buffer, { plugins = [] } = {}) {
   const gltf = await new Promise((resolve, reject) => {
     loader.parse(source, '', resolve, reject);
   });
+  const scene = gltf.scene ?? null;
+  // GLTFLoader loads meshes before nodes, so three can rename a mesh node
+  // ("SM_Crate_Wood" becomes "SM_Crate_Wood_1"). Restore the authored names.
+  if (scene && typeof scene.traverse === 'function') {
+    scene.traverse((node) => {
+      if (node && node.userData && typeof node.userData.name === 'string') {
+        node.name = node.userData.name;
+      }
+    });
+  }
   return {
-    scene: gltf.scene,
+    scene,
     animations: Array.isArray(gltf.animations) ? gltf.animations : [],
   };
 }

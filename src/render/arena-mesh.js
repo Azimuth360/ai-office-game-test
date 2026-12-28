@@ -409,10 +409,17 @@ export function findDropSegments(arena, solid) {
  * @param {object} arena  a valid ArenaDef
  * @param {object} theme  a Theme
  * @param {object|null} [tracker]  resource tracker; inferred from nothing when absent
+ * @param {{ skip?: Set<number>|number[]|null }} [options]  solid ids drawn elsewhere
  * @returns {THREE.Group}
  */
-export function createArenaMesh(arena, theme, tracker = null) {
+export function createArenaMesh(arena, theme, tracker = null, options = {}) {
   const res = tracker ?? resourcesOf(null) ?? null;
+  const skippedIds = options?.skip ?? null;
+  const isSkipped = (id) => {
+    if (!skippedIds) return false;
+    if (typeof skippedIds.has === 'function') return skippedIds.has(id);
+    return Array.isArray(skippedIds) && skippedIds.includes(id);
+  };
   const root = new THREE.Group();
   root.name = 'arena';
   root.userData = {
@@ -516,7 +523,9 @@ export function createArenaMesh(arena, theme, tracker = null) {
     const segments = findDropSegments(arena, solid);
     const trims = [...new Set(segments.map((segment) => segment.edge))];
 
-    if (solid.kind === 'bridge') {
+    if (isSkipped(solid.id)) {
+      // Drawn by the arena art meshes; only the trim below stays here.
+    } else if (solid.kind === 'bridge') {
       const splitAlongX = w >= d;
       const geometry = slattedGeometryFor(splitAlongX ? 'x' : 'z');
       const material = topMaterialFor(theme.trim);

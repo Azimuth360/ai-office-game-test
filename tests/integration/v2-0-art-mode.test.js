@@ -53,6 +53,7 @@ test('createBrowserRenderer passes assets on only when it is not null', () => {
 test('an empty browser asset cache is ready without fetching anything', async () => {
   let fetches = 0;
   const cache = createBrowserAssets({
+    manifest: { version: 1, assets: [] },
     fetch: () => { fetches += 1; throw new Error('must not fetch'); },
     warn: () => {},
   });

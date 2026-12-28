@@ -1,0 +1,168 @@
+// Mossgear Version 2 surface art: the base floor and the raised terrace blocks
+// are drawn with instanced .glb pieces from the latched asset cache. The cache
+// owns their geometry and material, so this module only owns the two
+// InstancedMesh objects and their instance buffers.
+import * as THREE from 'three';
+import { getTheme } from '../art/themes.js';
+import { meshOf } from './assets/index.js';
+
+/** Asset geometry cell size in metres. */
+export const ART_CELL_SIZE = 2;
+/** Wall asset height and step height in metres. */
+export const ART_STEP_HEIGHT = 1.5;
+/** Smallest cell side before a permanent floor stays on its V1 mesh. */
+export const ART_MIN_CELL = 1;
+/** Floor top sits 0.01 m above the V1 slab surface. */
+export const ART_FLOOR_LIFT = 0.01;
+
+/**
+ * Computes the V1 cell split for one rectangle.
+ * @param {number} size
+ * @returns {{ count: number, cell: number }}
+ */
+function cellsOf(size) {
+  const count = Math.max(1, Math.ceil(size / ART_CELL_SIZE - 1e-9));
+  return { count, cell: size / count };
+}
+
+/**
+ * Builds the Mossgear V2 surface meshes when the floor and wall assets are
+ * latched. Returns null when either asset is missing so the caller keeps V1.
+ * @param {object} arena a valid ArenaDef
+ * @param {object|null} assets the latched asset cache
+ * @param {object} [theme] the arena theme
+ * @returns {{ skip: Set<number>, floor: THREE.InstancedMesh|null,
+ *   wall: THREE.InstancedMesh|null, meshes: THREE.InstancedMesh[],
+ *   dispose: () => void }|null}
+ */
+export function createArenaArt(arena, assets, theme = null) {
+  if (!arena || arena.id !== 'mossgear') return null;
+  const floorNode = meshOf(assets, 'mossgear.floor', 'SM_Mossgear_Floor');
+  const wallNode = meshOf(assets, 'mossgear.wall', 'SM_Mossgear_Wall');
+  if (!floorNode || !floorNode.geometry || !floorNode.material) return null;
+  if (!wallNode || !wallNode.geometry || !wallNode.material) return null;
+
+  const palette = theme ?? getTheme('mossgear');
+  const colorA = new THREE.Color(palette.floorA ?? '#4FAF5B');
+  const colorB = new THREE.Color(palette.floorB ?? '#449C50');
+  // The texture already has the colour floorA, so a tint only carries the difference to it.
+  const evenTint = new THREE.Color(1, 1, 1);
+  const oddTint = new THREE.Color(colorB.r / colorA.r, colorB.g / colorA.g, colorB.b / colorA.b);
+  const floorInstances = [];
+  const wallInstances = [];
+  const skip = new Set();
+
+  for (const solid of arena.solids ?? []) {
+    if (solid.destructible || solid.kind !== 'floor') continue;
+    const width = solid.max.x - solid.min.x;
+    const height = solid.max.y - solid.min.y;
+    const depth = solid.max.z - solid.min.z;
+    if (!(width > 0 && height > 0 && depth > 0)) continue;
+    const nx = cellsOf(width);
+    const nz = cellsOf(depth);
+    if (nx.cell < ART_MIN_CELL - 1e-9 || nz.cell < ART_MIN_CELL - 1e-9) continue;
+
+    if (solid.id === 1) {
+      const y = solid.max.y - 0.1 + ART_FLOOR_LIFT;
+      for (let iz = 0; iz < nz.count; iz += 1) {
+        for (let ix = 0; ix < nx.count; ix += 1) {
+          floorInstances.push({
+            x: solid.min.x + ix * nx.cell,
+            y,
+            z: solid.min.z + iz * nz.cell,
+            sx: nx.cell / ART_CELL_SIZE,
+            sz: nz.cell / ART_CELL_SIZE,
+            odd: (ix + iz) % 2 === 1,
+          });
+        }
+      }
+      continue;
+    }
+
+    const steps = Math.round(height / ART_STEP_HEIGHT);
+    if (steps < 1 || Math.abs(steps * ART_STEP_HEIGHT - height) > 1e-6) continue;
+    skip.add(solid.id);
+    for (let step = 0; step < steps; step += 1) {
+      const y = solid.min.y + step * ART_STEP_HEIGHT;
+      for (let iz = 0; iz < nz.count; iz += 1) {
+        for (let ix = 0; ix < nx.count; ix += 1) {
+          wallInstances.push({
+            x: solid.min.x + ix * nx.cell,
+            y,
+            z: solid.min.z + iz * nz.cell,
+            sx: nx.cell / ART_CELL_SIZE,
+            sz: nz.cell / ART_CELL_SIZE,
+          });
+        }
+      }
+    }
+  }
+
+  const dummy = new THREE.Object3D();
+  let floor = null;
+  if (floorInstances.length > 0) {
+    floor = new THREE.InstancedMesh(
+      floorNode.geometry, floorNode.material, floorInstances.length,
+    );
+    floor.name = 'mossgearFloor';
+    floor.count = floorInstances.length;
+    floor.receiveShadow = true;
+    floor.castShadow = false;
+    floor.userData = {
+      type: 'arenaArt', layer: 'arena', part: 'mossgearFloor', asset: 'mossgear.floor',
+      cells: floorInstances.length, lift: ART_FLOOR_LIFT,
+    };
+    for (let i = 0; i < floorInstances.length; i += 1) {
+      const instance = floorInstances[i];
+      dummy.position.set(instance.x, instance.y, instance.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(instance.sx, 1, instance.sz);
+      dummy.updateMatrix();
+      floor.setMatrixAt(i, dummy.matrix);
+      floor.setColorAt(i, instance.odd ? oddTint : evenTint);
+    }
+    floor.instanceMatrix.needsUpdate = true;
+    if (floor.instanceColor) floor.instanceColor.needsUpdate = true;
+  }
+
+  let wall = null;
+  if (wallInstances.length > 0) {
+    wall = new THREE.InstancedMesh(
+      wallNode.geometry, wallNode.material, wallInstances.length,
+    );
+    wall.name = 'mossgearWall';
+    wall.count = wallInstances.length;
+    wall.receiveShadow = true;
+    wall.castShadow = true;
+    wall.userData = {
+      type: 'arenaArt', layer: 'arena', part: 'mossgearWall', asset: 'mossgear.wall',
+      cells: wallInstances.length, stepHeight: ART_STEP_HEIGHT,
+    };
+    for (let i = 0; i < wallInstances.length; i += 1) {
+      const instance = wallInstances[i];
+      dummy.position.set(instance.x, instance.y, instance.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(instance.sx, 1, instance.sz);
+      dummy.updateMatrix();
+      wall.setMatrixAt(i, dummy.matrix);
+    }
+    wall.instanceMatrix.needsUpdate = true;
+  }
+
+  const meshes = [floor, wall].filter(Boolean);
+  let disposed = false;
+  return {
+    skip,
+    floor,
+    wall,
+    meshes,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const mesh of meshes) {
+        if (mesh.parent) mesh.parent.remove(mesh);
+        if (typeof mesh.dispose === 'function') mesh.dispose();
+      }
+    },
+  };
+}

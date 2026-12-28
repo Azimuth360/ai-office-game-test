@@ -1,5 +1,9 @@
 // In-memory .glb builders for the Version 2 asset tests. No file is created.
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+
+import { V2_MANIFEST, createAssetCache, parseGlb } from '../../../src/render/assets/index.js';
 
 /** 1 x 1 PNG image bytes used by the textured .glb fixture. */
 export const PNG_1X1_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -162,4 +166,35 @@ export function makeEntry(over = {}) {
  */
 export function makeManifest(assets = []) {
   return { version: 1, assets };
+}
+
+/** Node cannot decode WebP, so the test plugin supplies a 1 x 1 texture. */
+function webpPlugin() {
+  return {
+    name: 'EXT_texture_webp',
+    loadTexture: () => Promise.resolve(
+      new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1),
+    ),
+  };
+}
+
+const V2_DIR = new URL('../../../assets/v2/', import.meta.url);
+
+/**
+ * Loads and preloads the real Version 2 files from assets/v2/.
+ * @param {object} [manifest]
+ * @returns {Promise<object>} a preloaded asset cache
+ */
+export async function loadRealAssets(manifest = V2_MANIFEST) {
+  const cache = createAssetCache({
+    manifest,
+    loadBytes: (entry) => {
+      const data = readFileSync(new URL(entry.file, V2_DIR));
+      return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    },
+    parse: (bytes) => parseGlb(bytes, { plugins: [webpPlugin] }),
+    warn: () => {},
+  });
+  await cache.preload();
+  return cache;
 }

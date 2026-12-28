@@ -10,6 +10,7 @@ import {
 import { createRim } from '../../art/shaders/fresnel.js';
 import { createRingBatch, floorsOf } from '../../art/shaders/shockring.js';
 import { interpolateList } from '../interpolate.js';
+import { assetsOf } from '../assets/index.js';
 import { listOf, unit, viewResources } from './common.js';
 
 /** Maximum live bombs in a match, used as the InstancedMesh capacity. */
@@ -58,6 +59,8 @@ export function createBombsView(ctx) {
   root.add(rings.mesh);
 
   const dummy = new THREE.Object3D();
+  const scratchMatrix = new THREE.Matrix4();
+  const scratchScale = new THREE.Matrix4();
   const kits = new Map();
   const allMeshes = [];
   for (const look of BOMB_LOOKS) {
@@ -82,7 +85,84 @@ export function createBombsView(ctx) {
       allMeshes.push(mesh);
       entries.push({ mesh, part });
     }
-    kits.set(look.key, { look, entries });
+    kits.set(look.key, { look, entries, v2: null, v2Material: null });
+  }
+
+  /** Finds the first mesh with an exact name under a scene. */
+  function findMeshNamed(assetScene, name) {
+    let found = null;
+    assetScene.traverse((node) => {
+      if (!found && node && node.isMesh === true && node.name === name) found = node;
+    });
+    return found;
+  }
+
+  /**
+   * Replaces one non-mini size's V1 parts with V2 meshes when its asset is
+   * latched. Returns false and leaves V1 in place when anything is missing.
+   */
+  function swapToV2(kit, assets) {
+    if (kit.v2 || kit.look.variant === 'mini') return false;
+    const id = `bomb.tier${kit.look.tier}`;
+    const asset = assets && typeof assets.get === 'function' ? assets.get(id) : null;
+    const assetScene = asset?.scene ?? null;
+    if (!assetScene || typeof assetScene.traverse !== 'function') return false;
+    const prefix = `SM_Bomb_Tier${kit.look.tier}_`;
+    const partNames = Object.freeze({
+      body: `${prefix}Body`,
+      fuse: `${prefix}Fuse`,
+      spark: `${prefix}Spark`,
+      remote: `${prefix}Remote`,
+    });
+    const nodes = {};
+    for (const [part, name] of Object.entries(partNames)) {
+      const node = findMeshNamed(assetScene, name);
+      if (!node || !node.geometry) return false;
+      nodes[part] = node;
+    }
+    assetScene.updateMatrixWorld(true);
+    const sourceMaterial = Array.isArray(nodes.body.material)
+      ? nodes.body.material[0]
+      : nodes.body.material;
+    if (!sourceMaterial || typeof sourceMaterial.clone !== 'function') return false;
+    let material = null;
+    try {
+      material = sourceMaterial.clone();
+      rim.apply(material, { scale: kit.look.rimScale });
+    } catch (_error) {
+      if (material && typeof material.dispose === 'function') material.dispose();
+      return false;
+    }
+    res.addMaterial(material);
+    kit.v2Material = material;
+    const v2Entries = [];
+    for (const part of ['body', 'fuse', 'spark', 'remote']) {
+      const node = nodes[part];
+      const mesh = new THREE.InstancedMesh(node.geometry, material, BOMB_INSTANCE_CAPACITY);
+      mesh.name = `bomb:${kit.look.key}:v2:${part}`;
+      const partInfo = {
+        name: part,
+        body: part === 'body',
+        glow: part === 'spark',
+        pulse: part === 'spark',
+        remoteOnly: part === 'remote',
+      };
+      mesh.userData = {
+        type: 'bombPart', part, size: kit.look.key, variant: kit.look.variant,
+        tier: kit.look.tier, sizeIndex: kit.look.sizeIndex, radius: kit.look.radius,
+        body: partInfo.body, glow: partInfo.glow, remoteOnly: partInfo.remoteOnly,
+        asset: true,
+      };
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      root.add(mesh);
+      allMeshes.push(mesh);
+      v2Entries.push({ mesh, part: partInfo, matrixWorld: node.matrixWorld.clone() });
+    }
+    kit.v2 = v2Entries;
+    return true;
   }
 
   // Reused record for the danger ring under each bomb.
@@ -154,6 +234,8 @@ export function createBombsView(ctx) {
     rings.end();
     rebuildFloors(arena, null);
     rim.setArena(arena?.id ?? 'graybox');
+    const assets = assetsOf(scene);
+    for (const kit of kits.values()) swapToV2(kit, assets);
     lastRingCount = 0;
     res.setPooled?.('bombs', 0);
     res.setPooled?.('bombRings', 0);
@@ -209,12 +291,23 @@ export function createBombsView(ctx) {
       const pulseScale = 0.78 + 0.44 * glow;
       activeBombs += 1;
 
-      for (let p = 0; p < kit.entries.length; p++) {
-        const entry = kit.entries[p];
+      const entries = kit.v2 ?? kit.entries;
+      for (let p = 0; p < entries.length; p++) {
+        const entry = entries[p];
         const part = entry.part;
         if (part.remoteOnly && bomb.remote !== true) continue;
         const mesh = entry.mesh;
         if (mesh.count >= BOMB_INSTANCE_CAPACITY) continue;
+        if (kit.v2) {
+          scratchMatrix.makeScale(drawScale, drawScale, drawScale).setPosition(x, y, z);
+          scratchMatrix.multiply(entry.matrixWorld);
+          // The spark pulses around its own centre, so it stays on the tip of the fuse.
+          if (part.glow) scratchMatrix.multiply(scratchScale.makeScale(pulseScale, pulseScale, pulseScale));
+          mesh.setMatrixAt(mesh.count, scratchMatrix);
+          mesh.count += 1;
+          mesh.visible = true;
+          continue;
+        }
         dummy.position.set(x, y, z);
         dummy.rotation.set(0, 0, 0);
         const scale = drawScale * (part.glow ? pulseScale : 1);
@@ -289,6 +382,7 @@ export function createBombsView(ctx) {
         res.releaseGeometry(entry.part.geometry);
         res.releaseMaterial(entry.part.material);
       }
+      if (kit.v2Material) res.releaseMaterial(kit.v2Material);
     }
     kits.clear();
     allMeshes.length = 0;

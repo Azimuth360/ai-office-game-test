@@ -36,6 +36,8 @@ import { createHitstop } from './hitstop.js';
 import { createResourceTracker } from './resources.js';
 import { createShadows } from './shadows.js';
 import { createArenaMesh } from './arena-mesh.js';
+import { createArenaArt } from './arena-art.js';
+import { createEnvironment } from './environment.js';
 import { batchArena } from '../art/batching.js';
 import { createActorsView } from './views/actors.js';
 import { createBombsView } from './views/bombs.js';
@@ -67,6 +69,7 @@ const VIEW_FACTORIES = Object.freeze([
  */
 export function createRenderer({
   canvas = null, reducedMotion = false, glFactory = null, assets = null,
+  makeEnvironment = createEnvironment,
 } = {}) {
   let reducedMotionValue = reducedMotion === true;
   let width = 1;
@@ -136,6 +139,8 @@ export function createRenderer({
   let arenaRoot = null;
   let backdrop = null;
   let backdropRoot = null;
+  let environment = null;
+  let environmentRequested = false;
 
   function disposeBackdrop() {
     if (!backdrop) return;
@@ -150,6 +155,8 @@ export function createRenderer({
   function disposeArenaRoot() {
     if (!arenaRoot) return;
     if (arenaRoot.parent) arenaRoot.parent.remove(arenaRoot);
+    const art = arenaRoot.userData.arenaArt ?? null;
+    if (art && typeof art.dispose === 'function') art.dispose();
     for (const geometry of arenaRoot.userData.ownedGeometries ?? []) {
       tracker.releaseGeometry(geometry);
     }
@@ -167,6 +174,20 @@ export function createRenderer({
   function loadArena(nextArena) {
     if (disposed) return;
     if (assets && typeof assets.latch === 'function') assets.latch();
+    if (!environmentRequested && assets && typeof assets.status === 'function') {
+      const assetStatus = assets.status();
+      if (assetStatus && Number(assetStatus.latched) > 0) {
+        environmentRequested = true;
+        let created = null;
+        try {
+          created = typeof makeEnvironment === 'function' ? makeEnvironment(gl) : null;
+        } catch (_error) {
+          created = null;
+        }
+        environment = created ?? null;
+        sceneBundle.setEnvironment(environment?.texture ?? null);
+      }
+    }
     // 1. Dispose the old backdrop and remove its root.
     disposeBackdrop();
     // 2. Dispose the old arena mesh; the new one is built below.
@@ -186,8 +207,13 @@ export function createRenderer({
     }
     theme = THEMES[arena.id] ?? getTheme('graybox');
     sceneBundle.setTheme(theme);
-    arenaRoot = batchArena(createArenaMesh(arena, theme, tracker), tracker);
+    const art = createArenaArt(arena, assets, theme);
+    arenaRoot = batchArena(createArenaMesh(arena, theme, tracker, { skip: art?.skip }), tracker);
     arenaRoot.userData.layer = 'arena';
+    if (art) {
+      for (const mesh of art.meshes) arenaRoot.add(mesh);
+      arenaRoot.userData.arenaArt = art;
+    }
     scene.add(arenaRoot);
     shadows.loadArena(arena);
     // 3. Load every view in the fixed order.
@@ -294,6 +320,11 @@ export function createRenderer({
     for (const view of views) {
       if (view.root && view.root.parent) view.root.parent.remove(view.root);
       view.dispose();
+    }
+    if (environment) {
+      sceneBundle.setEnvironment(null);
+      if (typeof environment.dispose === 'function') environment.dispose();
+      environment = null;
     }
     if (assets && typeof assets.dispose === 'function') assets.dispose();
     if (shadows && typeof shadows.dispose === 'function') shadows.dispose();

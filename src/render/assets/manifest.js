@@ -1,16 +1,76 @@
-// Version 2 art manifest. The manifest ships empty so both art modes draw the
-// procedural picture built by the views. Entries are plain data and validated
-// before any file is fetched.
+// Version 2 art manifest. The shipped manifest lists the eight .glb files
+// under assets/v2/. Entries are plain data and validated before any file is
+// fetched; a bad manifest fails every asset without fetching anything.
 import { deepFreeze, ENUMS } from '../../contracts/constants.js';
 
 /** Largest allowed .glb file size in bytes. */
 export const MAX_GLB_BYTES = 8388608;
 
-/** The shipped manifest. It is deeply frozen and holds no assets yet. */
-export const V2_MANIFEST = deepFreeze({ version: 1, assets: [] });
+/** The shipped manifest. It is deeply frozen and holds eight assets. */
+export const V2_MANIFEST = deepFreeze({
+  version: 1,
+  assets: [
+    {
+      id: 'bomb.tier1',
+      file: 'bomb-tier1.web.glb',
+      bytes: 193528,
+      sha256: '6320f05eafc5412547b2751ad9c894915c8eae73c56c79bca9d00323b5da692d',
+      group: 'core',
+    },
+    {
+      id: 'bomb.tier2',
+      file: 'bomb-tier2.web.glb',
+      bytes: 298064,
+      sha256: 'e200ef31fa143d3446dfab7db68154fe57d3c6ead1cf7b551b5665771bc7a999',
+      group: 'core',
+    },
+    {
+      id: 'bomb.tier3',
+      file: 'bomb-tier3.web.glb',
+      bytes: 324088,
+      sha256: 'ae3ebee13fc6e930a6c8dc750191644327c4db22a239842a91a21de5fffa67bc',
+      group: 'core',
+    },
+    {
+      id: 'crate',
+      file: 'crate.web.glb',
+      bytes: 1103348,
+      sha256: '3942f30cfecd8e3faf6136bae820cef272a989963497a3aeef96929b3407541b',
+      group: 'core',
+    },
+    {
+      id: 'tuggs',
+      file: 'tuggs.web.glb',
+      bytes: 1450024,
+      sha256: '87dfb5ce722a37d9448447e8e1521583e21970367c71005108a416d1f0403413',
+      group: 'core',
+    },
+    {
+      id: 'mossgear.floor',
+      file: 'mossgear-floor.web.glb',
+      bytes: 1497560,
+      sha256: '40fa31a967171a7b5d84bcb5ee076aa6b766a0237eb593b15b752b96d8d56e70',
+      group: 'mossgear',
+    },
+    {
+      id: 'mossgear.wall',
+      file: 'mossgear-wall.web.glb',
+      bytes: 1569912,
+      sha256: 'd48ac52fbae3ce15380d328b91dbbf7d2d1b2185998043057030db22a7462f71',
+      group: 'mossgear',
+    },
+    {
+      id: 'mossgear.pillar',
+      file: 'mossgear-pillar.web.glb',
+      bytes: 1280312,
+      sha256: '85b9adbd92cb512a426198cdf8e5350bb69391429b55fa0d4a288edfd852e699',
+      group: 'mossgear',
+    },
+  ],
+});
 
 const ID_PATTERN = /^[a-z0-9_]+(?:\.[a-z0-9_]+)*$/;
-const FILE_PATTERN = /^[A-Za-z0-9_/-]+\.glb$/;
+const FILE_PATTERN = /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.glb$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const ENTRY_KEYS = Object.freeze(['id', 'file', 'bytes', 'sha256', 'group']);
 const MANIFEST_KEYS = Object.freeze(['version', 'assets']);
@@ -34,7 +94,7 @@ function validateEntry(entry, label) {
   for (const key of Object.keys(entry)) {
     if (!ENTRY_KEYS.includes(key)) problems.push(`${label} has unknown key "${key}"`);
   }
-  if (!ID_PATTERN.test(entry.id ?? '')) {
+  if (typeof entry.id !== 'string' || !ID_PATTERN.test(entry.id)) {
     problems.push(`${label}.id must use lower-case letters, digits, underscores and dots`);
   }
   const file = entry.file;

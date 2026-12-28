@@ -18,6 +18,7 @@ import {
 } from '../../art/debris.js';
 import { createSlattedBoxGeometry } from '../arena-mesh.js';
 import { interpolateList } from '../interpolate.js';
+import { assetsOf } from '../assets/index.js';
 import { listOf, unit, viewResources } from './common.js';
 
 const FRACTURE_SEEDS = Object.freeze([0x1f3d, 0x2b71, 0x37a9]);
@@ -44,6 +45,38 @@ function boxOf(def) {
     min: { x: def.min.x, y: def.min.y, z: def.min.z },
     max: { x: def.max.x, y: def.max.y, z: def.max.z },
   };
+}
+
+/** Finds the first mesh with an exact name under a scene. */
+function findMeshNamed(scene, name) {
+  let found = null;
+  scene.traverse((node) => {
+    if (!found && node && node.isMesh === true && node.name === name) found = node;
+  });
+  return found;
+}
+
+/** Returns the first material on a mesh, or null. */
+function materialOfMesh(mesh) {
+  const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  return material ?? null;
+}
+
+/**
+ * Reads every named mesh from a latched asset. Returns null when the asset,
+ * its scene or any named mesh is missing.
+ */
+function assetMeshesOf(assets, id, names) {
+  const asset = assets && typeof assets.get === 'function' ? assets.get(id) : null;
+  const scene = asset?.scene ?? null;
+  if (!scene || typeof scene.traverse !== 'function') return null;
+  const found = {};
+  for (const name of names) {
+    const mesh = findMeshNamed(scene, name);
+    if (!mesh || !mesh.geometry) return null;
+    found[name] = mesh;
+  }
+  return found;
 }
 
 /**
@@ -122,6 +155,8 @@ export function createDestructionView(ctx) {
   let outlineBatchesByMaterial = new Map();
   let debrisBatchesByMaterial = new Map();
   let solidSetCache = new Map();
+  let crateArt = null;
+  let pillarArt = null;
   let lastUpdateTick = null;
 
   // Reusable update scratch.
@@ -207,6 +242,8 @@ export function createDestructionView(ctx) {
     outlineBatchesByMaterial = new Map();
     debrisBatchesByMaterial = new Map();
     solidSetCache = new Map();
+    crateArt = null;
+    pillarArt = null;
     primedMaterials = [];
     heavyBands = null;
     warningChevrons = null;
@@ -467,8 +504,11 @@ export function createDestructionView(ctx) {
   /** Builds one hidden BatchedMesh with every source geometry and all instances. */
   function createBatchRecord(
     name, material, castShadow, receiveShadow, capacity, sourceGeometries, renderOrder = 0,
+    art = null,
   ) {
     if (!material) throw new Error(`destruction batch ${name}: missing material`);
+    const artGeometries = art?.geometries instanceof Map ? art.geometries : null;
+    const batchMaterial = art?.material ?? material;
     const uniqueGeometries = [];
     const seen = new Set();
     for (const geometry of sourceGeometries) {
@@ -483,12 +523,13 @@ export function createDestructionView(ctx) {
     const copies = [];
     let vertexCount = 0;
     for (const geometry of uniqueGeometries) {
-      const copy = batchGeometryCopy(geometry);
+      const source = artGeometries?.get(geometry) ?? geometry;
+      const copy = batchGeometryCopy(source);
       copies.push(copy);
       vertexCount += copy.getAttribute('position').count;
     }
     const batch = new THREE.BatchedMesh(
-      capacity, Math.max(1, vertexCount), Math.max(1, vertexCount), material,
+      capacity, Math.max(1, vertexCount), Math.max(1, vertexCount), batchMaterial,
     );
     batch.name = name;
     batch.visible = false;
@@ -549,7 +590,7 @@ export function createDestructionView(ctx) {
     if (crateCount > 0) {
       const record = createBatchRecord(
         'crate:batch', crateMaterial, true, true, crateCount,
-        [chipGeometry, notchedCrateGeometry],
+        [chipGeometry, notchedCrateGeometry], 0, crateArt,
       );
       rememberBatch(crateBatchesByMaterial, record);
     }
@@ -584,9 +625,19 @@ export function createDestructionView(ctx) {
           const suffix = byFlags.size > 1
             ? `:${group.castShadow ? 'cast' : 'nocast'}:${group.receiveShadow ? 'receive' : 'noreceive'}`
             : '';
+          const solidArt = pillarArt !== null && material?.name === 'destructibleHeavySolid'
+            ? {
+              material: pillarArt.material,
+              geometries: new Map([
+                [chipGeometry, pillarArt.geometry],
+                [notchedCrateGeometry, pillarArt.geometry],
+              ]),
+            }
+            : null;
           const record = createBatchRecord(
             `destructible:batch:${material.name ?? 'material'}${suffix}`,
             material, group.castShadow, group.receiveShadow, group.count, solidGeometries,
+            0, solidArt,
           );
           rememberBatch(solidBatchesByMaterial, record);
         }
@@ -1003,6 +1054,45 @@ export function createDestructionView(ctx) {
     heavySlattedMaterial.name = 'destructibleHeavySlats';
     heavySlattedMaterial.userData = { part: 'destructibleSlatted', slatted: true, heavy: true };
 
+    // Version 2 art is used only when the latched asset and every mesh it needs
+    // are present; otherwise the matching V1 path stays in place.
+    crateArt = null;
+    const crateMeshes = assetMeshesOf(
+      assetsOf(scene), 'crate', ['SM_Crate_Wood', 'SM_Crate_Wood_Dmg1'],
+    );
+    if (crateMeshes) {
+      const material = materialOfMesh(crateMeshes.SM_Crate_Wood)
+        ?? materialOfMesh(crateMeshes.SM_Crate_Wood_Dmg1);
+      if (material) {
+        crateArt = {
+          material,
+          geometries: new Map([
+            [chipGeometry, crateMeshes.SM_Crate_Wood.geometry],
+            [notchedCrateGeometry, crateMeshes.SM_Crate_Wood_Dmg1.geometry],
+          ]),
+        };
+      }
+    }
+    pillarArt = null;
+    if (arena.id === 'mossgear') {
+      const pillarMeshes = assetMeshesOf(
+        assetsOf(scene), 'mossgear.pillar', ['SM_Mossgear_Pillar'],
+      );
+      if (pillarMeshes) {
+        const node = pillarMeshes.SM_Mossgear_Pillar;
+        const material = materialOfMesh(node);
+        if (material) {
+          const scaled = node.geometry.clone();
+          scaled.applyMatrix4(new THREE.Matrix4().makeScale(1 / 0.8, 1 / 3, 1 / 0.8));
+          scaled.name = 'destructionPillarUnit';
+          scaled.computeBoundingBox();
+          scaled.computeBoundingSphere();
+          ownGeometry(scaled);
+          pillarArt = { material, geometry: scaled };
+        }
+      }
+    }
+
     const propMaterials = {};
     for (const kind of Object.keys(PROPS)) {
       const pair = createPropMaterials(kind, theme);
@@ -1045,7 +1135,9 @@ export function createDestructionView(ctx) {
       crack.userData = { type: 'crateDetail', layer: 'destruction', part: 'crateCrack', id: crate.id };
       mesh.add(crack);
       sourceGroup.add(mesh);
-      crates.set(crate.id, { mesh, crack, def: crate, lastSpawnTick: null });
+      crates.set(crate.id, {
+        mesh, crack, def: crate, lastSpawnTick: null, crateArt: crateArt !== null,
+      });
     }
 
     // Props: barrel, crystal and mine at their PROPS sizes.
@@ -1155,6 +1247,7 @@ export function createDestructionView(ctx) {
       solids.set(def.id, {
         mesh, def, slatted, heavy, isBridge: def.kind === 'bridge', baseGeometry: geometry,
         crack, chip, outline, boxObj,
+        pillarArt: pillarArt !== null && material === heavySolidMaterial,
         shardSet: shardSets[Math.abs(Math.trunc(def.id ?? 0)) % shardSets.length],
         lastSpawnTick: null,
       });
@@ -1272,7 +1365,7 @@ export function createDestructionView(ctx) {
       entry.mesh.userData.hp = hp;
       entry.mesh.userData.damaged = damaged;
       entry.mesh.userData.visible = alive;
-      entry.crack.visible = damaged;
+      entry.crack.visible = damaged && entry.crateArt !== true;
       const before = prevCrateById.get(state.id);
       if (before && before.alive !== false && !alive && entry.lastSpawnTick !== tick) {
         entry.lastSpawnTick = tick;
@@ -1544,13 +1637,20 @@ export function createDestructionView(ctx) {
         showCrack = true;
         showChip = true;
       } else if (stage === 'toppled') {
-        const w = box.max.x - box.min.x;
-        const h = box.max.y - box.min.y;
-        const d = box.max.z - box.min.z;
-        mesh.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2,
-          (box.min.z + box.max.z) / 2);
-        mesh.rotation.set(0, 0, 0);
-        mesh.scale.set(w, h, d);
+        if (entry.pillarArt) {
+          const pose = topplePose(entry.def, { ticks: 0, toppleDir }, 0, poseScratch);
+          mesh.position.set(pose.x, pose.y, pose.z);
+          mesh.rotation.set(pose.rotationX, 0, pose.rotationZ);
+          mesh.scale.set(pose.scaleX, pose.scaleY, pose.scaleZ);
+        } else {
+          const w = box.max.x - box.min.x;
+          const h = box.max.y - box.min.y;
+          const d = box.max.z - box.min.z;
+          mesh.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2,
+            (box.min.z + box.max.z) / 2);
+          mesh.rotation.set(0, 0, 0);
+          mesh.scale.set(w, h, d);
+        }
         showCrack = true;
       } else {
         const w = box.max.x - box.min.x;
@@ -1583,7 +1683,8 @@ export function createDestructionView(ctx) {
 
       mesh.updateMatrix();
 
-      if (entry.heavy && heavyBands && bandCount + 2 <= HEAVY_BAND_CAPACITY) {
+      if (entry.heavy && !entry.pillarArt && heavyBands
+        && bandCount + 2 <= HEAVY_BAND_CAPACITY) {
         for (const height of COVER_LOOK.heavyBandHeights) {
           scratchLocal.makeTranslation(0, height, 0);
           scratchMatrix.multiplyMatrices(mesh.matrix, scratchLocal);
@@ -1756,7 +1857,9 @@ export function createDestructionView(ctx) {
   function syncBatches() {
     for (const entry of crates.values()) {
       syncRootSource(entry.mesh, crateBatchesByMaterial, 'crate');
-      syncChildSource(entry.mesh, entry.crack, crackBatchesByMaterial, 'crateCrack');
+      if (!entry.crateArt) {
+        syncChildSource(entry.mesh, entry.crack, crackBatchesByMaterial, 'crateCrack');
+      }
     }
     for (const entry of solids.values()) {
       syncRootSource(entry.mesh, solidBatchesByMaterial, 'destructibleSolid');
