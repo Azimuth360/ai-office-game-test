@@ -19,6 +19,8 @@ const ROUTE_TICKS = 8; // how long a way is followed before it looks again
 const ROAM_TICKS = 180; // longest time on the way to one random cell
 const LEAVE_TICKS = 45; // a bot is well away from the bomb it placed after this long
 const HOLD_TICKS = 150; // longest wait outside a danger zone
+const THINK_TICKS = 2; // a bot decides every second tick
+const FETCH_TICKS = 480; // longest walk after one power-up while a boss stands
 
 const distXZ = (ax, az, bx, bz) => len2(ax - bx, az - bz);
 
@@ -108,6 +110,8 @@ export function decide(ctx) {
     for (const pickup of pickups) {
       // What lies at the boss's feet is not worth a slam.
       if (bossMode && distXZ(pickup.pos.x, pickup.pos.z, bossState.pos.x, bossState.pos.z) < BOSS_KEEP_OUT) continue;
+      // One that he frees and covers again and again would have a lone bot turn round for ever: it gives that one up.
+      if (bossMode && (memory.fetched.get(pickup.id) ?? 0) > FETCH_TICKS) continue;
       const cell = nav.cellAt(pickup.pos);
       if (cell >= 0 && nav.open[cell]) {
         const existing = targets.get(cell);
@@ -128,7 +132,13 @@ export function decide(ctx) {
       const route = findPath(ws, nav, view, start, speed, {
         goal, mode: 'cost', heuristic, maxCost: pickupReach(ctx.weights),
       });
-      if (route !== null) return walk(ctx, route.path);
+      if (route !== null) {
+        if (bossMode) {
+          const { id } = targets.get(route.path[route.path.length - 1]);
+          memory.fetched.set(id, (memory.fetched.get(id) ?? 0) + THINK_TICKS);
+        }
+        return walk(ctx, route.path);
+      }
     }
   }
 

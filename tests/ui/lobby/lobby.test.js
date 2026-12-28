@@ -96,7 +96,8 @@ test('seat cards show device, character, stats, perk, colour, team badge, assist
     assert.ok(first.includes(label), `stat label ${label}`);
   }
   assert.ok(first.includes('0.95'));
-  assert.ok(first.includes('1.15'));
+  assert.ok(first.includes('1.1'));
+  assert.ok(!first.includes('1.15'), 'the throw force from before CX2');
   assert.ok(first.includes('Kettle Guard'));
   assert.ok(first.includes('Colour 1'));
   assert.ok(first.includes('Sun'));

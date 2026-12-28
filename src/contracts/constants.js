@@ -128,7 +128,7 @@ export const ASSIST = deepFreeze({
 });
 
 export const PERKS = deepFreeze({
-  kettleGuard: { charges: 1, stunTicks: 20 },
+  kettleGuard: { charges: 1, stunTicks: 60 },
   lanternFlare: { throwScale: 1.25 },
   lodestone: { range: 2.5, accel: 1.5 },
   parasolDrift: { gravityScale: 0.5, maxTicks: 45, cooldownTicks: 360 },

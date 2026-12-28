@@ -64,7 +64,9 @@ export function createBot({ playerId, difficulty, seed, arena }) {
   const ws = createWorkspace(nav.count);
   const rngHolder = { rng: (seed ?? 0) >>> 0 };
   const tactics = createTactics({ difficulty, seed: rngHolder.rng });
-  const memory = { waitSince: 0, waitedAt: -1e9, roam: -1, roamUntil: 0, route: null, routeUntil: 0, routeVersion: -1 };
+  const memory = {
+    waitSince: 0, waitedAt: -1e9, roam: -1, roamUntil: 0, route: null, routeUntil: 0, routeVersion: -1, fetched: new Map(),
+  };
   let lastFrame = neutralFrame();
 
   return {

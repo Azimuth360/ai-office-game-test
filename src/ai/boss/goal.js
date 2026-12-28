@@ -31,6 +31,7 @@ const THROW_MIN = 4.4;
 const THROW_MAX = 11;
 const LAST_CHANCE = 36; // a bomb that burns in the hands has to go this many ticks before it is over
 const DUMP_WAYS = 16;
+const CARRY_PATIENCE = 900; // ticks a bot looks for a good throw. Then it takes the best there is, and starts afresh.
 const TEAM_RADIUS = BOMB.blastRadius[1] + 0.8;
 const ROUTE_TICKS = 30;
 const ROUTE_COST = 80;
@@ -164,6 +165,8 @@ function ensureMemory(ctx) {
       restUntil: ctx.state.tick + Math.floor(rngNext(ctx.rngHolder) * FIRST_WAIT),
       spot: -1,
       spotUntil: 0,
+      heldId: -1,
+      heldSince: 0,
       phaseSeen: null,
       ringCell: -1,
       ringKey: '',
@@ -673,6 +676,16 @@ function approach(ctx, api, boss, mem, heldButton, ring) {
   return { moveX: 0, moveZ: 0, held: heldButton, pressed: 0 };
 }
 
+/**
+ * True when a bot has carried this bomb for too long: where it and the boss stand now, no throw will ever pay. It waits
+ * for the next opening, but not for ever, because he may never open again.
+ */
+function outOfPatience(ctx, boss, bomb, mem) {
+  if (mem.heldId !== bomb.id) { mem.heldId = bomb.id; mem.heldSince = ctx.state.tick; }
+  const held = ctx.state.tick - mem.heldSince;
+  return held > 2 * CARRY_PATIENCE || (held > CARRY_PATIENCE && boss.phase === 'exposed');
+}
+
 /** Handles a bot carrying a bomb. */
 function carryingAction(ctx, api, boss, rule, bomb, mem) {
   const exposed = boss.phase === 'exposed';
@@ -684,6 +697,7 @@ function carryingAction(ctx, api, boss, rule, bomb, mem) {
   }
   const thrown = tryThrow(ctx, api, boss, rule, bomb, mem);
   if (thrown !== null) return thrown;
+  if (outOfPatience(ctx, boss, bomb, mem)) return dump(ctx, api, boss, bomb, mem);
   if (shouldThrow(ctx, boss, rule, bomb) && !throwReady(ctx, boss, bomb, bomb.tier)) {
     const spot = throwingSpot(ctx, boss, bomb, mem);
     const step = spot < 0 ? null : moveToCell(ctx, api, spot, mem, 0, (cell) => cell === spot);

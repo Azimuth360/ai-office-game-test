@@ -13,7 +13,7 @@ import { CHARACTER_NAMES, deepFreeze } from './constants.js';
 export const CHARACTER_REGISTRY = deepFreeze({
   tuggs: {
     id: 'tuggs', name: CHARACTER_NAMES.tuggs, archetype: 'bruiser', shape: 'barrel', color: '#1FA6A0',
-    stats: { move: 0.95, bombs: 1, pump: 0.95, throwForce: 1.15, blastDelta: 0, maxHearts: 3 },
+    stats: { move: 0.95, bombs: 0, pump: 0.95, throwForce: 1.1, blastDelta: 0, maxHearts: 3 },
     perk: 'kettleGuard',
     ai: { aggression: 0.75, pumping: 0.45, throwing: 0.85, greed: 0.45, caution: 0.5, chains: 0.4, ringOuts: 0.7 },
     unlock: null,
@@ -27,14 +27,14 @@ export const CHARACTER_REGISTRY = deepFreeze({
   },
   mox: {
     id: 'mox', name: CHARACTER_NAMES.mox, archetype: 'chainTactician', shape: 'horseshoe', color: '#F2762E',
-    stats: { move: 1, bombs: 0, pump: 1, throwForce: 1, blastDelta: 0.15, maxHearts: 3 },
+    stats: { move: 1, bombs: 1, pump: 1, throwForce: 1, blastDelta: 0.15, maxHearts: 3 },
     perk: 'lodestone',
     ai: { aggression: 0.6, pumping: 0.6, throwing: 0.6, greed: 0.5, caution: 0.6, chains: 0.9, ringOuts: 0.45 },
     unlock: null,
   },
   dob: {
     id: 'dob', name: CHARACTER_NAMES.dob, archetype: 'defender', shape: 'umbrella', color: '#E8C23A',
-    stats: { move: 0.94, bombs: 0, pump: 1.05, throwForce: 0.9, blastDelta: 0, maxHearts: 3 },
+    stats: { move: 0.98, bombs: 0, pump: 1.05, throwForce: 0.9, blastDelta: 0, maxHearts: 3 },
     perk: 'parasolDrift',
     ai: { aggression: 0.35, pumping: 0.55, throwing: 0.4, greed: 0.55, caution: 0.9, chains: 0.45, ringOuts: 0.6 },
     unlock: null,
@@ -48,7 +48,7 @@ export const CHARACTER_REGISTRY = deepFreeze({
   },
   gildy: {
     id: 'gildy', name: CHARACTER_NAMES.gildy, archetype: 'heavyDemolition', shape: 'gear', color: '#B08D3C',
-    stats: { move: 0.9, bombs: 1, pump: 0.85, throwForce: 1.2, blastDelta: 0.25, maxHearts: 3 },
+    stats: { move: 0.94, bombs: 1, pump: 0.85, throwForce: 1.2, blastDelta: 0.2, maxHearts: 3 },
     perk: 'demolitionCharge',
     ai: { aggression: 0.7, pumping: 0.9, throwing: 0.65, greed: 0.4, caution: 0.45, chains: 0.6, ringOuts: 0.65 },
     unlock: 'char:gildy',

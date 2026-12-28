@@ -25,8 +25,6 @@ import {
 import { HELP, defaultJobs, parseCampaignArgs, playAll, playMatch } from './campaign-report.mjs';
 
 const MATCH_DEPS = { createSim, createBot, createBossBrain, getArena };
-/** Seed number of a demo-1 match that four Normal bots clear with a medal. */
-const MEDAL_SEED = 5;
 
 /** Builds a made-up stage descriptor with stable defaults. */
 function makeStage(over = {}) {
@@ -774,7 +772,7 @@ test('real short matches of each goal kind count events, keep state and match ac
   const goalJobs = ['lastStanding', 'demolish', 'survive', 'boss']
     .map((objective) => byObjective.get(objective));
   for (const job of goalJobs) assert.ok(job, 'the registry has every goal kind');
-  const short = { maxUpdates: 1800, difficulty: 'normal' };
+  const short = { maxUpdates: 3000, difficulty: 'normal' }; // long enough for a crew KO in one of the four
   let sawHurt = 0;
   let sawKo = 0;
   let sawBossExposed = 0;
@@ -820,9 +818,13 @@ test('real short matches of each goal kind count events, keep state and match ac
 });
 
 test('a crew of bots earns the medals that the same match gives to human seats', () => {
-  const job = planCampaign({ seeds: 20, crews: [4], stageIds: ['demo-1'] })
-    .find((entry) => entry.seedNumber === MEDAL_SEED);
-  const record = playMatch(job);
+  // The first match that is cleared with a medal, so that new balance numbers do not need a new seed here.
+  let job = null;
+  let record = null;
+  for (job of planCampaign({ seeds: 20, crews: [4], stageIds: ['demo-1'] })) {
+    record = playMatch(job);
+    if (record.cleared && record.medals.length > 0) break;
+  }
   assert.equal(record.cleared, true);
   assert.ok(record.medals.length > 0, 'this clear earns a medal');
   assert.equal(record.stars, starCount(true, record.medals));

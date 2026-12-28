@@ -99,6 +99,23 @@ test('mesh, blast, shockwave, knockback and mass strictly rise Mini to Tier 3', 
   }
 });
 
+test('after tuning every character still leads in what it is known for', () => {
+  const lead = (stat, pick) => {
+    const values = Object.entries(CHARACTER_REGISTRY).map(([id, { stats }]) => [id, stats[stat]]);
+    const best = pick(...values.map(([, value]) => value));
+    return values.filter(([, value]) => value === best).map(([id]) => id);
+  };
+  assert.deepEqual(lead('move', Math.max), ['fenn']);
+  assert.deepEqual(lead('maxHearts', Math.min), ['fenn']);
+  assert.deepEqual(lead('pump', Math.max), ['pipla']);
+  assert.deepEqual(lead('move', Math.min), ['gildy']);
+  assert.deepEqual(lead('pump', Math.min), ['gildy']);
+  assert.deepEqual(lead('blastDelta', Math.max), ['gildy']);
+  assert.deepEqual(lead('bombs', Math.max), ['mox', 'gildy']);
+  assert.deepEqual(lead('throwForce', Math.min), ['dob']);
+  assert.deepEqual(lead('throwForce', Math.max), ['gildy']);
+});
+
 test('cover damage matches the v2 table and chain count 5 adds one tier', () => {
   const expected = {
     crate: [1, 1, 2, 3],

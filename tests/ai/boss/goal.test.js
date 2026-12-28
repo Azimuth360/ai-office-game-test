@@ -54,7 +54,9 @@ test('with no boss, 1200 ticks of four bots on Mossgear keep the old state hash'
     const inputs = state.players.map((_, id) => bots[id].think(state));
     sim.step(inputs);
   }
-  assert.equal(hashState(sim.getState()), '30becae6');
+  // It was 30becae6 before CX2 made Dob faster (0.94 to 0.98). Classic Stats are on, but a bot still plans its way with
+  // the speed of its character. With 0.94 the old hash comes back.
+  assert.equal(hashState(sim.getState()), 'c6f61fd2');
 });
 
 for (const { bossId, campaignId, stageId } of BOSS_STAGES) {
@@ -296,4 +298,60 @@ test('a crew of four Normal bots gets up to Overwick and wears him down instead 
     campaignId: 'fuse-gauntlet', stageId: 'fuse-4', crew: 4, difficulty: 'normal', seed: 2, ticks: 5400,
   });
   assert.ok(result.damage >= 6, `${result.damage} damage in 90 s`);
+});
+
+/**
+ * A lone Normal bot against a boss, both put where a match of the campaign report stood still for ever. `bossAt` gives
+ * the place of the boss for each tick: there the walls and the bot kept him, whatever the seed.
+ * @returns {{sim: object, step: () => object[]}}
+ */
+function stalled({ campaignId, stageId, charId, me, bossAt }) {
+  const { sim, setup } = simFor({ campaignId, stageId, crew: 1, kind: 'bot', difficulty: 'normal', seed: 3 });
+  const state = sim.getState();
+  for (const crate of state.crates) crate.alive = false; // the fight had cleared them away
+  Object.assign(state.players[0], { pos: me, grounded: true, charId });
+  Object.assign(state.boss, { pos: bossAt(0), phase: 'hunt', phaseTicks: 0 });
+  const bot = createBot({ playerId: 0, difficulty: 'normal', seed: 9, arena: setup.arena });
+  const brain = createBossBrain({ seed: 88, arena: setup.arena, boss: setup.boss });
+  const step = () => {
+    const events = sim.step([bot.think(sim.getState())], brain.think(sim.getState()));
+    Object.assign(sim.getState().boss.pos, bossAt(sim.getState().tick));
+    return events;
+  };
+  return { sim, step };
+}
+
+test('a bot that finds no good throw gets rid of its bomb instead of carrying it for ever', () => {
+  // Kilnmaw stands against the wall below the ledge. From the places nearby every throw at him is too close.
+  const { sim, step } = stalled({
+    campaignId: 'grandwicks-clockloft', stageId: 'wick-2', charId: 'mox', me: { x: -9.1, y: 1.5, z: -9 }, bossAt: () => ({ x: -13.6, y: 0, z: -9 }),
+  });
+  const state = sim.getState();
+  state.boss.hp = 3;
+  state.boss.stage = 3;
+  const bomb = {
+    id: state.nextId++, ownerId: 0, carrierId: 0, variant: 'standard', tier: 2, phase: 'carried',
+    pos: { x: -9.1, y: 1.5 + PLAYER.height + 0.5, z: -9 }, vel: { x: 0, y: 0, z: 0 }, fuseTicks: 55, blastRadius: 3.4, remote: false, hops: 0,
+  };
+  state.bombs.push(bomb);
+  Object.assign(state.players[0], { carryingId: bomb.id, pumpTicks: 30 });
+  let ticks = 0;
+  while (sim.getState().players[0].carryingId === bomb.id && ticks < 3600) { step(); ticks += 1; }
+  assert.ok(ticks < 3600, 'it still carries the bomb after a minute');
+});
+
+test('a bot gives up a power-up at the feet of the boss and goes back to the fight', () => {
+  // Overwick follows it to and fro on the keep, 1 s each way. When he makes room it turns to the power-up beside him,
+  // when he comes back to the heart on the far side, and it never reaches either.
+  const bossAt = (tick) => ({ x: 1.8 + (0.65 * Math.abs((tick % 120) - 60)) / 60, y: 4.5, z: -1.2 });
+  const { sim, step } = stalled({
+    campaignId: 'fuse-gauntlet', stageId: 'fuse-4', charId: 'dob', me: { x: 2, y: 1.5, z: -7.5 }, bossAt,
+  });
+  const state = sim.getState();
+  state.players[0].stats.mini = 5;
+  state.pickups.push({ id: state.nextId++, kind: 'bombUp', pos: { x: -1.5, y: 4.5, z: -1.5 }, age: 0 });
+  state.pickups.push({ id: state.nextId++, kind: 'heart', pos: { x: 9, y: 1.5, z: 9 }, age: 0 });
+  let bombs = 0;
+  for (let t = 0; t < 3600; t++) bombs += step().filter((event) => event.type === 'bomb_placed').length;
+  assert.ok(bombs >= 3, `${bombs} bombs in a minute`);
 });

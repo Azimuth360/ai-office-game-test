@@ -134,12 +134,12 @@ Bridges: T2 warns 120 ticks, T3 30. Pillars topple in 30. Props: barrel 3.25 m, 
 
 | Id | Type | Move | Bombs | Pump | Throw | Blast | Hearts | Perk |
 |---|---|---|---|---|---|---|---|---|
-| tuggs | bruiser | 0.95 | +1 | 0.95 | 1.15 | 0 | 3 | kettleGuard |
+| tuggs | bruiser | 0.95 | 0 | 0.95 | 1.1 | 0 | 3 | kettleGuard |
 | pipla | fastPumper | 1.08 | 0 | 1.2 | 0.95 | 0 | 3 | lanternFlare |
-| mox | chainTactician | 1 | 0 | 1 | 1 | +0.15 | 3 | lodestone |
-| dob | defender | 0.94 | 0 | 1.05 | 0.9 | 0 | 3 | parasolDrift |
+| mox | chainTactician | 1 | +1 | 1 | 1 | +0.15 | 3 | lodestone |
+| dob | defender | 0.98 | 0 | 1.05 | 0.9 | 0 | 3 | parasolDrift |
 | fenn (locked) | speedster | 1.12 | 0 | 1.1 | 1.05 | -0.15 | 2 | quickFlick |
-| gildy (locked) | heavyDemolition | 0.9 | +1 | 0.85 | 1.2 | +0.25 | 3 | demolitionCharge |
+| gildy (locked) | heavyDemolition | 0.94 | +1 | 0.85 | 1.2 | +0.2 | 3 | demolitionCharge |
 
 S08 also names `brim` and `klink`; they are not in the game (SP 2.2). Two palettes each. `classicStats` makes everyone equal. Balance goal: over 200 bot matches nobody wins under 15% or over 35% of four-way matches (SP CX2).
 
