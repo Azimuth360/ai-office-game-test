@@ -50,7 +50,13 @@ const REPLAY_CAMPAIGN = deepFreeze({
   ],
 });
 
-test('match.js replays a lost rival-free boss stage and medal counts start again', () => {
+/**
+ * Plays one stage of the made-up campaign to its end. Rivals fall on every first tick; the
+ * crew falls with them in round 1, after a chain, a bonk and broken crates.
+ * @param {number} stageIndex The stage index.
+ * @returns {{all: object[], result: object, sims: object[]}} Events, result and sims.
+ */
+function playStage(stageIndex) {
   const simFactory = makeFakeSimFactory({
     onStep(state, ctx, emit) {
       for (const opponent of state.players) {
@@ -69,9 +75,6 @@ test('match.js replays a lost rival-free boss stage and medal counts start again
           emit('crate_broken', { crateId: crate.id, pos: crate.pos, byId: 0 });
         }
       }
-      if (ctx.roundIndex === 2 && ctx.tick === 1) {
-        state.boss.hp = 0;
-      }
     },
   });
   const botFactory = makeFakeBotFactory();
@@ -86,7 +89,7 @@ test('match.js replays a lost rival-free boss stage and medal counts start again
     slots,
     roundsToWin: 1,
     campaignId: REPLAY_CAMPAIGN.id,
-    stage: 2,
+    stage: stageIndex,
     rules: createMatchRules(),
   });
   const match = createMatch(config, {
@@ -108,23 +111,38 @@ test('match.js replays a lost rival-free boss stage and medal counts start again
     assert.deepEqual(validate('MatchView', match.getView()), []);
   }
 
-  assert.equal(simFactory.sims.length, 2, 'the lost round starts a replay');
-  for (const sim of simFactory.sims) {
-    for (let seat = 4; seat < 8; seat++) {
-      assert.equal(sim.config.slots[seat].kind, 'off', 'boss stage has no rivals');
-    }
-    assert.equal(sim.config.boss.id, 'overwick');
-    assert.equal(sim.config.boss.maxHp, 12);
-  }
-  const roundEnds = all.filter((event) => event.type === 'round_end');
-  assert.deepEqual(roundEnds.map((event) => [event.reason, event.winnerTeam]), [
-    ['teamWiped', 1],
-    ['bossDown', 0],
-  ]);
-
   const result = match.getResult();
   assert.ok(result);
   assert.deepEqual(validate('MatchResult', result), []);
+  return { all, result, sims: simFactory.sims };
+}
+
+test('match.js ends a lost rival-free boss stage after its one round', () => {
+  const { all, result, sims } = playStage(2);
+  assert.equal(sims.length, 1, 'a lost boss stage starts no second round');
+  for (let seat = 4; seat < 8; seat++) {
+    assert.equal(sims[0].config.slots[seat].kind, 'off', 'boss stage has no rivals');
+  }
+  assert.equal(sims[0].config.boss.id, 'overwick');
+  assert.equal(sims[0].config.boss.maxHp, 12);
+  const roundEnds = all.filter((event) => event.type === 'round_end');
+  assert.deepEqual(roundEnds.map((event) => [event.reason, event.winnerTeam]), [
+    ['teamWiped', 1],
+  ]);
+  assert.equal(result.cleared, false);
+  assert.equal(result.winnerTeam, 1);
+  assert.deepEqual(result.medals, []);
+  assert.equal(all.some((event) => event.type === 'stage_cleared'), false);
+});
+
+test('match.js replays a drawn stage and medal counts start again', () => {
+  const { all, result, sims } = playStage(0);
+  assert.equal(sims.length, 2, 'the drawn round starts a replay');
+  const roundEnds = all.filter((event) => event.type === 'round_end');
+  assert.deepEqual(roundEnds.map((event) => [event.reason, event.winnerTeam]), [
+    ['draw', null],
+    ['lastStanding', 0],
+  ]);
   assert.equal(result.cleared, true);
   assert.equal(result.ticks, 2, 'the MatchResult adds up both rounds');
   assert.deepEqual(result.medals, ['swift', 'untouched'],
@@ -134,7 +152,7 @@ test('match.js replays a lost rival-free boss stage and medal counts start again
     type: 'stage_cleared',
     tick: 1,
     campaignId: 'replay-test',
-    stage: 2,
+    stage: 0,
     stars: 2,
   });
 });

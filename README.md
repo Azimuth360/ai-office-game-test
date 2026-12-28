@@ -57,11 +57,12 @@ import maps. Only the repository itself is served; there are no external request
 - Campaign music plays Battle during the stage, Boss for a boss objective, then Victory
   if the stage was cleared and Defeat otherwise. Leaving the clear screen for the list,
   the title or the lobby puts the finished match away and returns to menu music.
-- Boss stages are still "coming soon" while the boss brains are being built: they are
-  disabled in the stage path and on the clear screen's "Next stage" row with a
-  "Coming soon" hint, and a start command for one is refused. The current boss stages
-  are `fuse-4`, `demo-4`, `wick-1`, `wick-2` and `wick-4`. The switch lives in
-  `BOSSES_READY` in `src/app/campaign.js`.
+- Boss stages are open: `fuse-4`, `demo-4`, `wick-1`, `wick-2` and `wick-4` can be
+  played. Beating Overwick in `fuse-4` unlocks Gildy and opens Grandwick's Clockloft
+  (`campaign:grandwicks-clockloft`). Setting `BOSSES_READY` in `src/app/campaign.js` to
+  false shuts the boss stages again: they become disabled in the stage path and on the
+  clear screen's "Next stage" row with a "Coming soon" hint, and a start command for one
+  is refused.
 
 ## What is saved, and how to start over
 

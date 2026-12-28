@@ -4,8 +4,11 @@ import { campaignRegistry } from '../campaigns/index.js';
 import { applyResult, loadProfile, saveProfile, starCount } from '../modes/profile.js';
 import { carrySlots } from '../modes/campaign-run.js';
 
-/** Boss brains are still being built, so every boss stage is "coming soon". */
-export const BOSSES_READY = false;
+/**
+ * Switch that keeps boss stages shut when false. It is true now because the boss brains
+ * are ready; set it back to false to mark every boss stage "coming soon" again.
+ */
+export const BOSSES_READY = true;
 
 /** @param {*} value candidate object */
 function isObject(value) {

@@ -454,12 +454,16 @@ class HeadlessMatch {
       }
     } else if (result.winnerTeam !== null) {
       let reached = false;
+      let hasPlayers = false;
       for (const player of stateAfter.players) {
         if (!player || player.active === false) continue;
         if (player.team !== result.winnerTeam) continue;
+        hasPlayers = true;
         this.wins[player.id] = (this.wins[player.id] ?? 0) + 1;
         if (this.wins[player.id] >= this.roundsToWin) reached = true;
       }
+      // A boss stage has no rivals, so nobody can hold the win over a beaten crew. The stage is lost all the same.
+      if (this.mode === 'campaign' && !hasPlayers) reached = true;
       if (reached) this.matchOverPending = { id: null, team: result.winnerTeam };
     }
 

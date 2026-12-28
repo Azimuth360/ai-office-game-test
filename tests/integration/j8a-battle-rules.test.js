@@ -291,10 +291,14 @@ function createHarness(options = {}) {
 
 test('lockedKeys lists every reward key that is locked for a new profile in campaign order', () => {
   const profile = createProfile();
-  const today = ['arena:wickwell', 'preset:megaOnly', 'preset:barrelParty'];
+  const today = ['arena:wickwell', 'preset:megaOnly', 'preset:barrelParty', 'arena:clockloft'];
   assert.deepEqual(lockedKeys(campaignRegistry, profile), today);
   assert.deepEqual(lockedKeys(campaignRegistry, profile, comingSoonStages(campaignRegistry)), today);
-  assert.deepEqual(lockedKeys(campaignRegistry, profile, []), [...today, 'arena:clockloft']);
+  assert.deepEqual(
+    lockedKeys(campaignRegistry, profile, comingSoonStages(campaignRegistry, false)),
+    today.slice(0, 3),
+  );
+  assert.deepEqual(lockedKeys(campaignRegistry, profile, []), today);
 });
 
 test('lockedKeys opens each key the profile holds and keeps every other reward locked', () => {
@@ -315,7 +319,7 @@ test('lockedKeys opens each key the profile holds and keeps every other reward l
 });
 
 test('lockedKeys treats damaged and missing profiles as having nothing unlocked', () => {
-  const today = ['arena:wickwell', 'preset:megaOnly', 'preset:barrelParty'];
+  const today = ['arena:wickwell', 'preset:megaOnly', 'preset:barrelParty', 'arena:clockloft'];
   for (const bad of [
     null, undefined, {}, { unlocked: null }, { unlocked: 'arena:wickwell' },
     { unlocked: [42, null, '', 'arena:wickwell'] },
@@ -539,7 +543,7 @@ test('a browser that blocks storage keeps rewards locked until they are earned o
   const blockedWindow = { get localStorage() { throw new Error('blocked'); } };
   const profileStorage = readStorage(blockedWindow);
   assert.equal(profileStorage, null);
-  const locked = ['arena:wickwell', 'preset:megaOnly', 'preset:barrelParty'];
+  const locked = ['arena:wickwell', 'preset:megaOnly', 'preset:barrelParty', 'arena:clockloft'];
   const battleApp = createHarness({
     lobby: battleLobby({ arenaId: 'wickwell' }, { preset: 'megaOnly' }), profileStorage,
   });

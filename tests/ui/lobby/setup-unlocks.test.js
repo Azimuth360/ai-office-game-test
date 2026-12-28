@@ -170,9 +170,9 @@ test('arena and preset rows show singular and plural campaign hints while choice
   const realKeys = lockedKeys(campaignRegistry, createProfile());
   const both = setupApp(realKeys);
   const root = both.setupRoot();
-  assert.equal(rowHint(itemByLabel(root, 'Arena')), '1 more arena in the campaigns');
+  assert.equal(rowHint(itemByLabel(root, 'Arena')), '2 more arenas in the campaigns');
   assert.equal(rowHint(itemByLabel(root, 'Preset')), '2 more presets in the campaigns');
-  assert.ok(visibleText(itemByLabel(root, 'Arena')).includes('1 more arena in the campaigns'));
+  assert.ok(visibleText(itemByLabel(root, 'Arena')).includes('2 more arenas in the campaigns'));
   assert.ok(visibleText(itemByLabel(root, 'Preset')).includes('2 more presets in the campaigns'));
   both.close();
 

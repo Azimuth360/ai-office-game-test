@@ -105,3 +105,104 @@ places, draws, medians, empty input, shard merges on made-up and real short matc
 thread-count determinism, unchanged match state (final hash), and KO accounting.
 `report-lib.mjs` holds the pure plan/statistics/sharding functions; `match-report.mjs` runs
 real matches and the CLI.
+
+## CX3A campaign report
+
+A reproducible balance report over every stage in `campaignRegistry`, played by bot crews
+of one to four. It changes no game code and writes no files: stdout depends only on the
+code and seeds.
+
+### Run it
+
+```bash
+node --import ./tools/three-loader.mjs tests/soak/campaign-report.mjs
+node --import ./tools/three-loader.mjs tests/soak/campaign-report.mjs --seeds 10
+node --import ./tools/three-loader.mjs tests/soak/campaign-report.mjs --stage fuse-1,demo-4 --crew 1,4
+node --import ./tools/three-loader.mjs tests/soak/campaign-report.mjs --json > campaign-report.json
+```
+
+Options:
+
+- `--seeds N`: seeds for every stage and crew pair (default 20).
+- `--stage id,id`: only these stage ids from the campaign registry (default every stage).
+- `--crew 1,2,3,4`: only these crew sizes (default all four).
+- `--difficulty D`: `easy`, `normal` (default) or `hard` for the crew bots.
+- `--jobs N`: worker threads (default half the CPU threads, at least 1 and at most 4).
+- `--shard i/n`: play only shard `i` of `n` matches and print its JSON part on stdout.
+- `--merge a.json b.json ...`: put all `n` shard parts together to the full report (tables,
+  or JSON with `--json`).
+- `--json`: print only the report JSON on stdout instead of Markdown tables.
+- `--help`: print the usage.
+
+Progress and wall time go to stderr. A wrong argument, an unknown stage or a crew outside
+1 to 4 prints the usage to stderr and exits with 2. The report itself always exits with 0,
+even when entries are outside the band. `--shard` prints a JSON part even without `--json`;
+merging the parts prints byte for byte the same report as one run with the same options.
+
+### The plan
+
+- Every stage of `campaignRegistry` in menu order, crews 1, 2, 3 and 4, seed numbers 1 to
+  `--seeds` for every pair. Stages, rivals and rules come from the registry, so a new stage
+  joins the report without editing the program.
+- One match per job: `mode: 'campaign'`, `teamMode: 'coop'`, `roundsToWin: 1`, crew seats as
+  bots of the chosen difficulty. A stage is played with `createMatch` from its registry
+  campaign and stage index.
+- The four starter characters rotate with the seed number, so every starter sits on every
+  crew seat equally often.
+- The seed derives only from stage id, crew size and seed number; splitting work into shards
+  or worker threads does not change a single seed or result.
+- Every stage starts fresh: no power-up loadout and no carried hearts are copied between
+  stages. A crew that carries something from an earlier stage finds it easier (`emberCarry`)
+  or harder (`oneWick`); this report deliberately measures the fresh-stage case.
+- A match with no result after 72,000 updates counts as a timeout, which is a loss. It is
+  listed by stage, crew and seed and does not stop the run.
+
+### What the numbers mean
+
+- **Clear rate**: clears divided by matches, with the 95% Wilson interval (`z = 1.96`).
+- **Clear time**: live round ticks divided by 60 for clearing matches only; median and 90th
+  percentile (linear-interpolated quantiles, R-7), shown beside the stage par time.
+- **Stars**: the game's own `starCount(cleared, result.medals)` on the medals of the result.
+  The game itself gives medals only when a human seat has won; the report asks the same
+  medal rules for the crew of bots.
+  The table shows the share of clears with 1, 2 and 3 stars.
+- **Hearts left**: mean crew hearts at match end over all matches.
+- **Loss reasons**: counts of timeout and of the round-end reason (`teamWiped`, `timeUp`,
+  `draw`, ...) for losses. Timeouts are also listed individually and by name.
+- **What hurts the crew**: hearts lost from crew `player_hurt` events per match, split by
+  source: own bomb (`byId` is the victim), crewmate (another crew seat), rival (a rival
+  seat), boss (`cause: 'boss'`) and arena (ring, hazard, or an unowned blast). Crew KOs are
+  `player_ko` events on crew seats grouped by `KoCause`.
+- **Target goals lost on time**: for non-lastStanding targets, the median share
+  `objective progress / target` among losses lost on time (`reason: 'timeUp'`) or as a
+  72,000-update timeout.
+- **Boss stages**: exposure episodes (`boss_changed` entering `exposed`) per match and the
+  share of matches exposed; total `boss_hit` damage per match; median boss HP left in lost
+  matches.
+
+### Outside the band
+
+The final block is information only, never a failure:
+
+- clear rate outside 60% to 90% for a boss stage with a crew of four;
+- clear rate outside 50% to 95% for every non-boss stage and crew pair; boss stages with
+  crews of 1 to 3 are listed as "no band yet";
+- median clear time over 1.5 times par or under 0.4 times par;
+- a stage where a bigger crew does clearly worse than a smaller one: the bigger crew's
+  Wilson interval lies wholly below the smaller crew's interval (they do not touch).
+
+Each line carries the observed numbers and, for rates and crew drops, whether the interval
+alone already lies outside. The bands are named constants at the top of `campaign-lib.mjs`.
+
+### Tests
+
+```bash
+node --import ./tools/three-loader.mjs --test 'tests/soak/*.test.js'
+```
+
+`campaign-report.test.js` covers the registry-driven plan, starter rotation, made-up
+statistics (rates, stars, par and par-plus-one-tick times, medians, empty input), every
+outside-band line just inside and outside, shard merges, and one real short match of each
+goal kind with event counts, unchanged final hash and worker-thread determinism.
+`campaign-lib.mjs` holds the pure plan/statistics/sharding functions;
+`campaign-report.mjs` runs real campaign matches and the CLI.
