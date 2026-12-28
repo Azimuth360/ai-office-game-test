@@ -388,22 +388,39 @@ test('swapping charId, palette and unknown ids reuses shared resources and leave
   assert.deepEqual(geometryShape(torso0.geometry), geometryShape(tuggs0.meshes.find((m) => m.name === 'mesh_torso').geometry));
 
   state.players[0].charId = 'fenn';
-  state.players[0].palette = 3; // counts modulo two -> palette 1
+  state.players[0].palette = 3; // reward palette 3
+  draw(view, state);
+  const fenn3 = expected('fenn', 3);
+  const torsoFenn3 = torsoOf();
+  const fenn3Geometry = fenn3.meshes.find((m) => m.name === 'mesh_torso').geometry;
+  assert.deepEqual(geometryShape(torsoFenn3.geometry), geometryShape(fenn3Geometry));
+  assert.deepEqual(geometryColors(torsoFenn3.geometry), geometryColors(fenn3Geometry));
+  assert.notDeepEqual(geometryShape(torsoFenn3.geometry), geometryShape(torso0.geometry));
+
+  state.players[0].palette = 2; // reward palette 2
+  draw(view, state);
+  const fenn2 = expected('fenn', 2);
+  const torsoFenn2 = torsoOf();
+  const fenn2Geometry = fenn2.meshes.find((m) => m.name === 'mesh_torso').geometry;
+  assert.deepEqual(geometryShape(torsoFenn2.geometry), geometryShape(fenn2Geometry));
+  assert.deepEqual(geometryColors(torsoFenn2.geometry), geometryColors(fenn2Geometry));
+  assert.notDeepEqual(geometryColors(torsoFenn2.geometry), geometryColors(torsoFenn3.geometry));
+
+  state.players[0].palette = 7; // folds modulo two -> palette 1
   draw(view, state);
   const fenn1 = expected('fenn', 1);
   const torsoFenn1 = torsoOf();
   const fenn1Geometry = fenn1.meshes.find((m) => m.name === 'mesh_torso').geometry;
   assert.deepEqual(geometryShape(torsoFenn1.geometry), geometryShape(fenn1Geometry));
   assert.deepEqual(geometryColors(torsoFenn1.geometry), geometryColors(fenn1Geometry));
-  assert.notDeepEqual(geometryShape(torsoFenn1.geometry), geometryShape(torso0.geometry));
 
-  state.players[0].palette = 2; // counts modulo two -> palette 0
+  state.players[0].palette = 6; // folds modulo two -> palette 0
   draw(view, state);
   const fenn0 = expected('fenn', 0);
   const torsoFenn0 = torsoOf();
-  assert.deepEqual(geometryShape(torsoFenn0.geometry),
-    geometryShape(fenn0.meshes.find((m) => m.name === 'mesh_torso').geometry));
-  assert.notDeepEqual(geometryColors(torsoFenn0.geometry), geometryColors(torsoFenn1.geometry));
+  const fenn0Geometry = fenn0.meshes.find((m) => m.name === 'mesh_torso').geometry;
+  assert.deepEqual(geometryShape(torsoFenn0.geometry), geometryShape(fenn0Geometry));
+  assert.deepEqual(geometryColors(torsoFenn0.geometry), geometryColors(fenn0Geometry));
 
   state.players[0].charId = 'nobody';
   state.players[0].palette = 0;
@@ -413,7 +430,7 @@ test('swapping charId, palette and unknown ids reuses shared resources and leave
   assert.deepEqual(geometryColors(torsoUnknown.geometry), geometryColors(torso0.geometry));
 
   assert.deepEqual(context.tracker.counts(), warm, 'swapping builds no geometry or material');
-  for (const model of [tuggs0, fenn1, fenn0]) model.dispose();
+  for (const model of [tuggs0, fenn3, fenn2, fenn1, fenn0]) model.dispose();
   view.dispose();
   context.dispose();
   assert.deepEqual(context.tracker.counts(), { geometries: 0, materials: 0, textures: 0 });

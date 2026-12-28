@@ -44,8 +44,17 @@ export const ARCHETYPE_LABELS = Object.freeze({
   heavyDemolition: 'Heavy demolition',
 });
 
-/** Colour choice names for the two palettes. */
-export const PALETTE_LABELS = Object.freeze(['Colour 1', 'Colour 2']);
+/** Colour choices with their display label and profile unlock key (null for starters). */
+export const PALETTE_OPTIONS = Object.freeze([
+  Object.freeze({ label: 'Colour 1', unlock: null }),
+  Object.freeze({ label: 'Colour 2', unlock: null }),
+  Object.freeze({ label: 'Cinderkettle', unlock: 'palette:cinderkettle' }),
+  Object.freeze({ label: 'Wickwell', unlock: 'palette:wickwell' }),
+  Object.freeze({ label: 'Clockloft', unlock: 'palette:clockloft' }),
+]);
+
+/** Colour choice names for the five palettes. */
+export const PALETTE_LABELS = Object.freeze(PALETTE_OPTIONS.map((option) => option.label));
 
 /** Team names, colours and non-colour patterns. */
 export const TEAMS = Object.freeze({
@@ -128,6 +137,58 @@ export function cycleCharacter(current, direction, model) {
   const index = list.indexOf(current);
   const start = index < 0 ? (dir > 0 ? -1 : 0) : index;
   return list[(start + dir + list.length) % list.length];
+}
+
+/**
+ * Lists the colour palettes this profile may pick: the two starters plus
+ * unlocked reward colours. A damaged profile unlocks nothing.
+ *
+ * @param {object|null} model current UI model
+ * @returns {number[]} available palette indices
+ */
+export function availablePalettes(model) {
+  const unlocked = model && model.profile && Array.isArray(model.profile.unlocked)
+    ? model.profile.unlocked
+    : [];
+  const available = [];
+  for (let index = 0; index < PALETTE_OPTIONS.length; index++) {
+    const option = PALETTE_OPTIONS[index];
+    if (option.unlock === null || option.unlock === undefined || unlocked.includes(option.unlock)) {
+      available.push(index);
+    }
+  }
+  return available;
+}
+
+/**
+ * Moves through only the colour palettes the profile owns.
+ *
+ * @param {number} current current palette index
+ * @param {number} direction +1 for right, -1 for left
+ * @param {object|null} model current UI model
+ * @returns {number} next palette index (unchanged if there is nothing to pick)
+ */
+export function cyclePalette(current, direction, model) {
+  const list = availablePalettes(model);
+  if (list.length === 0) return current;
+  const dir = direction > 0 ? 1 : direction < 0 ? -1 : 0;
+  if (dir === 0) return current;
+  const index = list.indexOf(current);
+  const start = index < 0 ? (dir > 0 ? -1 : 0) : index;
+  return list[(start + dir + list.length) % list.length];
+}
+
+/**
+ * Normalises a seat palette to a display index 0-4. Values outside that range
+ * fold by parity like the character palette rule.
+ *
+ * @param {*} value raw seat palette
+ * @returns {number} palette index 0-4
+ */
+function displayPalette(value) {
+  if (!Number.isInteger(value)) return 0;
+  if (value >= 0 && value <= 4) return value;
+  return ((value % 2) + 2) % 2;
 }
 
 /**
@@ -340,7 +401,7 @@ export function createSeatCard(ctx, index, handlers) {
       setText(perkLine, perkName === '' ? '' : `Perk: ${perkName}`);
     }
 
-    const palette = seat.palette === 1 ? 1 : 0;
+    const palette = displayPalette(seat.palette);
     setText(colourLine, `Colour: ${PALETTE_LABELS[palette]}`);
 
     const team = teamInfo(seat.team ?? 0);

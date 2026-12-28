@@ -76,22 +76,25 @@ const colorsDiffer = (a, b) => {
   return false;
 };
 
-test('all twelve models are clean, at their proportions, and palettes keep the shape', () => {
+test('all thirty models are clean, at their proportions, and palettes keep the shape', () => {
   for (const charId of ENUMS.CharId) {
     const zero = buildModel(CHARACTERS[charId].spec(0));
-    const one = buildModel(CHARACTERS[charId].spec(1));
-    assert.deepEqual(checkModel(zero), [], `${charId} palette 0`);
-    assert.deepEqual(checkModel(one), [], `${charId} palette 1`);
-    assert.ok(zero.triangles < LIMITS.triangles && zero.triangles > 500, `${charId} triangles`);
-    assert.ok(zero.meshes.length <= LIMITS.meshes, `${charId} meshes`);
-    assert.ok(zero.size.x === PROPORTIONS[charId].width, `${charId} width`);
-    assert.ok(zero.size.y === PROPORTIONS[charId].height, `${charId} height`);
-    assert.ok(zero.size.z > 0 && zero.size.z <= zero.size.x * 1.35, `${charId} depth`);
-    assert.ok(one.size.x === PROPORTIONS[charId].width, `${charId} width palette 1`);
-    assert.ok(one.size.y === PROPORTIONS[charId].height, `${charId} height palette 1`);
-    assert.equal(zero.triangles, one.triangles, `${charId} palette triangle count`);
-    assert.ok(sameShape(zero, one), `${charId} palettes share their shape`);
-    assert.ok(colorsDiffer(zero, one), `${charId} palettes differ in colour`);
+    for (let palette = 0; palette <= 4; palette++) {
+      const model = palette === 0 ? zero : buildModel(CHARACTERS[charId].spec(palette));
+      assert.deepEqual(checkModel(model), [], `${charId} palette ${palette}`);
+      assert.ok(model.triangles < LIMITS.triangles && model.triangles > 500,
+        `${charId} triangles palette ${palette}`);
+      assert.ok(model.meshes.length <= LIMITS.meshes, `${charId} meshes palette ${palette}`);
+      assert.ok(model.size.x === PROPORTIONS[charId].width, `${charId} width palette ${palette}`);
+      assert.ok(model.size.y === PROPORTIONS[charId].height, `${charId} height palette ${palette}`);
+      assert.ok(model.size.z > 0 && model.size.z <= model.size.x * 1.35,
+        `${charId} depth palette ${palette}`);
+      assert.equal(zero.triangles, model.triangles, `${charId} palette triangle count ${palette}`);
+      assert.ok(sameShape(zero, model), `${charId} palettes share their shape ${palette}`);
+      if (palette > 0) {
+        assert.ok(colorsDiffer(zero, model), `${charId} palettes differ in colour ${palette}`);
+      }
+    }
     assert.ok(roundness(zero.meshes.filter((m) => m.joint === 'pivot_head').map((m) => m.geometry))
       < LIMITS.roundness, `${charId} head is not a ball`);
   }

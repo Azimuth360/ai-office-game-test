@@ -6,7 +6,7 @@ import { ENUMS } from '../../contracts/constants.js';
 import { createLobbyState } from '../../contracts/types.js';
 import { setHidden } from '../dom.js';
 import { createMenu } from '../menu.js';
-import { cycleCharacter, createSeatCard } from './seat-card.js';
+import { cycleCharacter, cyclePalette, createSeatCard } from './seat-card.js';
 
 const POINTER_DEVICE = 'pointer';
 const ASSIST_ORDER = ENUMS.AssistLevel;
@@ -132,8 +132,12 @@ export function createLobbyScreen(ctx) {
       return;
     }
     if (rowId === 'colour') {
-      const current = seat.palette === 1 ? 1 : 0;
-      const next = (current + dir + 2) % 2;
+      const current = Number.isInteger(seat.palette)
+        ? (seat.palette >= 0 && seat.palette <= 4
+          ? seat.palette
+          : ((seat.palette % 2) + 2) % 2)
+        : 0;
+      const next = cyclePalette(current, dir, model);
       if (next !== current) emitLobby('setPalette', index, next);
       return;
     }

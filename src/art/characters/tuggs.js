@@ -4,16 +4,19 @@ import * as THREE from 'three';
 import { PROPORTIONS } from './rig.js';
 import { keyParts, lathe, paletteIndex, roundEye } from './kit.js';
 
-const PALETTES = Object.freeze([
+export const PALETTES = Object.freeze([
   Object.freeze({ body: '#1FA6A0', trim: '#C89B3C' }),
   Object.freeze({ body: '#3B6FD1', trim: '#D9D9E0' }),
+  Object.freeze({ body: '#2E4050', trim: '#E36A2E' }),
+  Object.freeze({ body: '#FAE9AC', trim: '#8C1F24' }),
+  Object.freeze({ body: '#DC9E26', trim: '#18243F' }),
 ]);
 
 const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
 /**
  * Builds the parts for one Tuggs palette.
- * @param {number} palette 0 teal and brass, 1 blue and pewter
+ * @param {number} palette 0 teal and brass, 1 blue and pewter, 2-4 reward colours
  * @returns {import('./rig.js').CharacterSpec}
  */
 export function spec(palette = 0) {

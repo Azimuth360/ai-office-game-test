@@ -4,9 +4,12 @@ import * as THREE from 'three';
 import { PROPORTIONS } from './rig.js';
 import { asEye, keyParts, lathe, paletteIndex, TAU } from './kit.js';
 
-const PALETTES = Object.freeze([
+export const PALETTES = Object.freeze([
   Object.freeze({ main: '#E8C23A', cream: '#F7EED6', trim: '#D93848' }),
   Object.freeze({ main: '#5AA9E6', cream: '#F7EED6', trim: '#D93848' }),
+  Object.freeze({ main: '#131A1F', cream: '#7C8791', trim: '#E5672B' }),
+  Object.freeze({ main: '#FFF7E6', cream: '#EAD7B8', trim: '#8E1F24' }),
+  Object.freeze({ main: '#8A6216', cream: '#F7D77A', trim: '#1B2A4A' }),
 ]);
 
 const CANOPY_COLUMNS = 16; // eight corners plus eight lower lobe centres
@@ -91,7 +94,7 @@ const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
 /**
  * Builds the parts for one Dob palette.
- * @param {number} palette 0 mustard, 1 sky blue; cream and crimson trims are shared
+ * @param {number} palette 0 mustard, 1 sky blue, 2-4 reward colours
  * @returns {import('./rig.js').CharacterSpec}
  */
 export function spec(palette = 0) {

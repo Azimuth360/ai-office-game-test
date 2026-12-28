@@ -40,7 +40,8 @@ function patchSeat(state, seat, patch) {
 
 /**
  * Picks a palette for a human character: keep a free palette, otherwise switch to the
- * other free palette (0 or 1), otherwise allow the duplicate.
+ * other free palette (0 or 1), otherwise allow the duplicate. Reward palettes 2-4 are
+ * only kept when free; this never invents them because the lobby does not know the profile.
  * @param {object[]} seats The seats after the character change, with the target excluded.
  * @param {number} seatIndex The target seat index.
  * @param {string} charId The chosen character.
@@ -121,7 +122,7 @@ export function reduceLobby(state, action) {
   if (type === 'setPalette') {
     const seatIndex = action.seat;
     if (!isSeat(seatIndex) || state.seats[seatIndex].kind !== 'human') return state;
-    if (action.value !== 0 && action.value !== 1) return state;
+    if (!Number.isInteger(action.value) || action.value < 0 || action.value > 4) return state;
     return patchSeat(state, seatIndex, { palette: action.value });
   }
 

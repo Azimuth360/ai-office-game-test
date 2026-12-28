@@ -5,9 +5,12 @@ import { BOMB } from '../../contracts/constants.js';
 import { MOTION, PROPORTIONS } from './rig.js';
 import { keyParts, paletteIndex, pumpTicksFrom, roundEye, TAU } from './kit.js';
 
-const PALETTES = Object.freeze([
+export const PALETTES = Object.freeze([
   Object.freeze({ metal: '#B08D3C', dark: '#6B3F2A' }),
   Object.freeze({ metal: '#A9B4C2', dark: '#39414E' }),
+  Object.freeze({ metal: '#5A5663', dark: '#E66B2A' }),
+  Object.freeze({ metal: '#D4B0A0', dark: '#7E1F24' }),
+  Object.freeze({ metal: '#FFF3B0', dark: '#16243D' }),
 ]);
 
 const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
@@ -46,7 +49,7 @@ function gearShape(ax, ay, bx, by, teeth) {
 
 /**
  * Builds the parts for one Gildy palette.
- * @param {number} palette 0 brass and walnut, 1 steel and slate
+ * @param {number} palette 0 brass and walnut, 1 steel and slate, 2-4 reward colours
  * @returns {import('./rig.js').CharacterSpec}
  */
 export function spec(palette = 0) {

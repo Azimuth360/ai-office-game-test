@@ -4,16 +4,19 @@ import * as THREE from 'three';
 import { PROPORTIONS } from './rig.js';
 import { keyParts, paletteIndex, pumpTicksFrom, roundEye } from './kit.js';
 
-const PALETTES = Object.freeze([
+export const PALETTES = Object.freeze([
   Object.freeze({ paint: '#F2762E', dark: '#39414E', steel: '#C0C6D0' }),
   Object.freeze({ paint: '#4FB04A', dark: '#39414E', steel: '#C0C6D0' }),
+  Object.freeze({ paint: '#4A3D33', dark: '#26201C', steel: '#EE6E2C' }),
+  Object.freeze({ paint: '#EFCDA8', dark: '#6B1A1E', steel: '#9C2428' }),
+  Object.freeze({ paint: '#B48218', dark: '#141F35', steel: '#24375A' }),
 ]);
 
 const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
 /**
  * Builds the parts for one Mox palette.
- * @param {number} palette 0 tangerine, 1 green; both share gunmetal and steel
+ * @param {number} palette 0 tangerine, 1 green, 2-4 reward colours
  * @returns {import('./rig.js').CharacterSpec}
  */
 export function spec(palette = 0) {

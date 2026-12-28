@@ -7,6 +7,7 @@ import { CHARACTERS } from '../../art/characters/index.js';
 import {
   applyPose, buildModel, createRig, mergeParts, secondsOf, solvePose, yawOf,
 } from '../../art/characters/rig.js';
+import { paletteIndex } from '../../art/characters/kit.js';
 import { createRim } from '../../art/shaders/fresnel.js';
 import { interpolateList } from '../interpolate.js';
 import { listOf, unit, viewResources } from './common.js';
@@ -27,11 +28,9 @@ const TAU = Math.PI * 2;
 /** Non-finite numbers read as zero. */
 const num = (value, fallback = 0) => (Number.isFinite(value) ? value : fallback);
 
-/** Palette index modulo two. */
+/** Character palette index, folding unknown numbers into 0 or 1. */
 function paletteOf(value) {
-  if (!Number.isFinite(value)) return 0;
-  const whole = Math.trunc(value);
-  return ((whole % 2) + 2) % 2;
+  return paletteIndex(value);
 }
 
 /**
@@ -246,10 +245,10 @@ export function createActorsView(ctx) {
 
   const rim = createRim();
 
-  // Shared models: every character id in the registry, both palettes.
+  // Shared models: every character id in the registry, all five palettes.
   const models = new Map();
   for (const charId of Object.keys(CHARACTERS)) {
-    for (const palette of [0, 1]) {
+    for (const palette of [0, 1, 2, 3, 4]) {
       const model = buildModel(CHARACTERS[charId].spec(palette));
       for (const mesh of model.meshes) ownGeometry(mesh.geometry);
       models.set(`${charId}:${palette}`, model);

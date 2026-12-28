@@ -4,14 +4,17 @@ import * as THREE from 'three';
 import { PROPORTIONS } from './rig.js';
 import { asEye, keyParts, lathe, paletteIndex } from './kit.js';
 
-const PALETTES = Object.freeze([
+export const PALETTES = Object.freeze([
   Object.freeze({ body: '#8A5BE0', dark: '#3E2468', trim: '#FFD85E' }),
   Object.freeze({ body: '#D65BA8', dark: '#5A2348', trim: '#BFF7D0' }),
+  Object.freeze({ body: '#40334F', dark: '#272030', trim: '#F0782E' }),
+  Object.freeze({ body: '#E6C47A', dark: '#6E1C20', trim: '#A8282B' }),
+  Object.freeze({ body: '#F6C63E', dark: '#1A2742', trim: '#22375C' }),
 ]);
 
 /**
  * Builds the parts for one Pipla palette.
- * @param {number} palette 0 violet and plum with gold, 1 pink and plum with mint
+ * @param {number} palette 0 violet and plum with gold, 1 pink and plum with mint, 2-4 reward colours
  * @returns {import('./rig.js').CharacterSpec}
  */
 export function spec(palette = 0) {

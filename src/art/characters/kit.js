@@ -17,9 +17,16 @@ export function pumpTicksFrom(pump) {
   return value <= 1 ? value * one : one + (value - 1) * (two - one);
 }
 
-/** Folds any palette number into 0 or 1. */
+/**
+ * Folds any palette number into a character palette index. 0 and 1 are the
+ * starting colours, 2, 3 and 4 are the reward colours; every other value
+ * folds to 0 or 1 by whole-number parity (non-integers become 0).
+ * @param {*} palette
+ * @returns {number} palette index 0 to 4
+ */
 export function paletteIndex(palette) {
   if (!Number.isInteger(palette)) return 0;
+  if (palette >= 0 && palette <= 4) return palette;
   return ((palette % 2) + 2) % 2;
 }
 

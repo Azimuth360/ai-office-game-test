@@ -95,7 +95,7 @@ test('every lobby action has a valid and an invalid case; invalid actions return
   // setPalette
   const recoloured = valid(one, { type: 'setPalette', seat: 0, value: 1 });
   assert.equal(recoloured.seats[0].palette, 1);
-  invalid(one, { type: 'setPalette', seat: 0, value: 2 });
+  invalid(one, { type: 'setPalette', seat: 0, value: 5 });
   invalid(one, { type: 'setPalette', seat: 0, value: -1 });
   invalid(one, { type: 'setPalette', seat: 1, value: 0 });
 
