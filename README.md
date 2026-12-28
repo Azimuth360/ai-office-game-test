@@ -64,6 +64,21 @@ import maps. Only the repository itself is served; there are no external request
   clear screen's "Next stage" row with a "Coming soon" hint, and a start command for one
   is refused.
 
+## The three campaigns
+
+- **The Fuse Gauntlet** (`fuse-gauntlet`) is open from a new profile. `fuse-1` (Garden Party) rewards none; `fuse-2` (High Tide) rewards character Fenn (`char:fenn`); `fuse-3` (Boiling Point) rewards Cinderkettle colours (`palette:cinderkettle`); `fuse-4` (Snuffed Out) rewards character Gildy (`char:gildy`) and campaign Grandwick's Clockloft (`campaign:grandwicks-clockloft`).
+- **Demolition Rush** (`demolition-rush`) is open from a new profile. `demo-1` (Yard Sale) rewards arena Wickwell (`arena:wickwell`); `demo-2` (Pull the Plug) rewards preset Mega Only (`preset:megaOnly`); `demo-3` (Structural Failure) rewards preset Barrel Party (`preset:barrelParty`); `demo-4` (Feed the Furnace) rewards Wickwell colours (`palette:wickwell`) and campaign Grandwick's Clockloft (`campaign:grandwicks-clockloft`).
+- **Grandwick's Clockloft** (`grandwicks-clockloft`) requires `campaign:grandwicks-clockloft`, granted by clearing `fuse-4` or `demo-4`. `wick-1` (The Candle Again) and `wick-2` (The Furnace Again) reward none; `wick-3` (The Long Tick) rewards arena Clockloft (`arena:clockloft`); `wick-4` (Midnight) rewards Clockloft colours (`palette:clockloft`).
+
+Run the three-campaign soak (Normal bots on the human seats, up to eight tries per stage and 72,000 updates per try) one crew and campaign at a time so each command finishes within two minutes:
+
+```sh
+J8D_CREW=1 J8D_CAMPAIGN=fuse-gauntlet J8D_SEEDS=0x51a7c0de \
+  node --import ./tools/three-loader.mjs --test tests/integration/j8d-three-campaigns.soak.js
+```
+
+Use `J8D_CREW=1,2,3,4`, `J8D_CAMPAIGN=all` or comma-separated campaign ids, and comma-separated `J8D_SEEDS`. When every try of a stage is lost it prints the stage, marks it cleared in the profile, and goes on to the next stage.
+
 ## What is saved, and how to start over
 
 - The player profile is saved in browser `localStorage` under `fuse-riot.profile`. It

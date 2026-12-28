@@ -109,6 +109,18 @@ export function createDestructionView(ctx) {
   let heavyBands = null;
   let warningChevrons = null;
   let toppleOutlines = null;
+  let sourceGroup = null;
+  let slatXGeometry = null;
+  let slatZGeometry = null;
+  let outlineFrameGeometry = null;
+  let batchRecords = [];
+  let batchGeometryCopies = new Map();
+  let crateBatchesByMaterial = new Map();
+  let solidBatchesByMaterial = new Map();
+  let crackBatchesByMaterial = new Map();
+  let chipBatchesByMaterial = new Map();
+  let outlineBatchesByMaterial = new Map();
+  let debrisBatchesByMaterial = new Map();
   let solidSetCache = new Map();
   let lastUpdateTick = null;
 
@@ -146,12 +158,28 @@ export function createDestructionView(ctx) {
 
   function releaseAll() {
     for (const batch of Object.values(propBatches)) {
-      if (batch && typeof batch.dispose === 'function') batch.dispose();
+      if (batch && typeof batch.dispose === 'function') {
+        batch.dispose();
+        if (typeof batch.dispatchEvent === 'function') {
+          batch.dispatchEvent({ type: 'dispose' });
+        }
+      }
+    }
+    for (const record of batchRecords) {
+      const batch = record.batch;
+      if (batch && typeof batch.dispose === 'function') {
+        batch.dispose();
+        if (typeof batch.dispatchEvent === 'function') {
+          batch.dispatchEvent({ type: 'dispose' });
+        }
+      }
     }
     library.dispose();
     releaseOwned();
     res.releaseObject(root);
     root.clear();
+    if (sourceGroup) sourceGroup.clear();
+    sourceGroup = null;
     crates.clear();
     props.clear();
     dynamicPropsById.clear();
@@ -170,6 +198,14 @@ export function createDestructionView(ctx) {
     debrisMeshes = [];
     crateSets = [];
     debrisSets = {};
+    batchRecords = [];
+    batchGeometryCopies = new Map();
+    crateBatchesByMaterial = new Map();
+    solidBatchesByMaterial = new Map();
+    crackBatchesByMaterial = new Map();
+    chipBatchesByMaterial = new Map();
+    outlineBatchesByMaterial = new Map();
+    debrisBatchesByMaterial = new Map();
     solidSetCache = new Map();
     primedMaterials = [];
     heavyBands = null;
@@ -193,6 +229,9 @@ export function createDestructionView(ctx) {
     dustMaterial = null;
     propTriggerMaterial = null;
     notchedCrateGeometry = null;
+    slatXGeometry = null;
+    slatZGeometry = null;
+    outlineFrameGeometry = null;
     res.setPooled?.('destruction', 0);
   }
 
@@ -337,7 +376,7 @@ export function createDestructionView(ctx) {
         type: 'debris', layer: 'destruction', part: 'debris', index: i,
         id: 0, kind: '', active: false, ttl: 0,
       };
-      root.add(mesh);
+      sourceGroup.add(mesh);
       debrisPool.push(mesh);
     }
     debrisMeshes = debrisPool;
@@ -355,11 +394,260 @@ export function createDestructionView(ctx) {
         type: 'cosmetic', layer: 'destruction', part: 'cosmetic', effect: '',
         sourceId: 0, active: false,
       };
-      root.add(mesh);
+      sourceGroup.add(mesh);
       cosmeticPool.push({
         mesh, active: false, ageMs: 0, durationMs: COSMETIC_DURATION_MS,
         startX: 0, startY: 0, startZ: 0, vx: 0, vy: 0, vz: 0, baseScale: 1,
       });
+    }
+  }
+
+  /** Packs castShadow and receiveShadow into one of four batch flag values. */
+  function shadowFlagsOf(castShadow, receiveShadow) {
+    return (castShadow === true ? 1 : 0) | (receiveShadow === true ? 2 : 0);
+  }
+
+  /** Registers a batch record in its material and shadow-flag map. */
+  function rememberBatch(map, record) {
+    let slots = map.get(record.material);
+    if (!slots) {
+      slots = [null, null, null, null];
+      map.set(record.material, slots);
+    }
+    slots[record.flags] = record;
+  }
+
+  /** Builds or reuses a non-indexed position/normal/uv copy of a source geometry. */
+  function batchGeometryCopy(source) {
+    const existing = batchGeometryCopies.get(source);
+    if (existing) return existing;
+    if (!source) throw new Error('destruction batch: missing source geometry');
+    const position = source.getAttribute('position');
+    if (!position) {
+      throw new Error(
+        `destruction batch: geometry ${source.name ?? 'unknown'} has no position attribute`,
+      );
+    }
+    const normal = source.getAttribute('normal');
+    const uv = source.getAttribute('uv');
+    const index = source.getIndex();
+    const count = index ? index.count : position.count;
+    const positions = new Float32Array(count * 3);
+    const normals = new Float32Array(count * 3);
+    const uvs = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const vertex = index ? index.getX(i) : i;
+      positions[i * 3] = position.getX(vertex);
+      positions[i * 3 + 1] = position.getY(vertex);
+      positions[i * 3 + 2] = position.getZ(vertex);
+      if (normal) {
+        normals[i * 3] = normal.getX(vertex);
+        normals[i * 3 + 1] = normal.getY(vertex);
+        normals[i * 3 + 2] = normal.getZ(vertex);
+      } else {
+        normals[i * 3 + 1] = 1;
+      }
+      if (uv) {
+        uvs[i * 2] = uv.getX(vertex);
+        uvs[i * 2 + 1] = uv.getY(vertex);
+      }
+    }
+    const copy = new THREE.BufferGeometry();
+    copy.name = source.name ?? 'destructionBatchGeometry';
+    copy.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    copy.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    copy.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    copy.computeBoundingBox();
+    copy.computeBoundingSphere();
+    ownGeometry(copy);
+    batchGeometryCopies.set(source, copy);
+    return copy;
+  }
+
+  /** Builds one hidden BatchedMesh with every source geometry and all instances. */
+  function createBatchRecord(
+    name, material, castShadow, receiveShadow, capacity, sourceGeometries, renderOrder = 0,
+  ) {
+    if (!material) throw new Error(`destruction batch ${name}: missing material`);
+    const uniqueGeometries = [];
+    const seen = new Set();
+    for (const geometry of sourceGeometries) {
+      if (!geometry) throw new Error(`destruction batch ${name}: missing source geometry`);
+      if (seen.has(geometry)) continue;
+      seen.add(geometry);
+      uniqueGeometries.push(geometry);
+    }
+    if (uniqueGeometries.length === 0) {
+      throw new Error(`destruction batch ${name}: no source geometry`);
+    }
+    const copies = [];
+    let vertexCount = 0;
+    for (const geometry of uniqueGeometries) {
+      const copy = batchGeometryCopy(geometry);
+      copies.push(copy);
+      vertexCount += copy.getAttribute('position').count;
+    }
+    const batch = new THREE.BatchedMesh(
+      capacity, Math.max(1, vertexCount), Math.max(1, vertexCount), material,
+    );
+    batch.name = name;
+    batch.visible = false;
+    batch.castShadow = castShadow === true;
+    batch.receiveShadow = receiveShadow === true;
+    batch.frustumCulled = false;
+    batch.renderOrder = renderOrder;
+    batch.userData = {
+      type: 'destructionBatch', layer: 'destruction', part: 'destructionBatch',
+    };
+    const geometryIds = new Map();
+    for (let i = 0; i < uniqueGeometries.length; i++) {
+      const geometryId = batch.addGeometry(copies[i]);
+      geometryIds.set(uniqueGeometries[i], geometryId);
+    }
+    for (let i = 0; i < capacity; i++) {
+      const instanceId = batch.addInstance(0);
+      batch.setVisibleAt(instanceId, false);
+    }
+    root.add(batch);
+    const record = {
+      batch,
+      material,
+      flags: shadowFlagsOf(castShadow, receiveShadow),
+      capacity,
+      geometryIds,
+      cursor: 0,
+      prevUsed: 0,
+    };
+    batchRecords.push(record);
+    return record;
+  }
+
+  /** Adds the shard geometries a debris material batch can ever show. */
+  function addDebrisGeometries(map, material, geometries) {
+    if (!material) throw new Error('destruction batch: missing debris material');
+    let list = map.get(material);
+    if (!list) {
+      list = [];
+      map.set(material, list);
+    }
+    for (const geometry of geometries) {
+      if (!geometry) {
+        throw new Error(
+          `destruction batch: material ${material.name ?? 'unknown'} is missing geometry`,
+        );
+      }
+      list.push(geometry);
+    }
+  }
+
+  /** Builds every destruction batch this arena can use. */
+  function buildBatches() {
+    const crateCount = crates.size;
+    const solidEntries = [...solids.values()];
+    const solidCount = solidEntries.length;
+
+    if (crateCount > 0) {
+      const record = createBatchRecord(
+        'crate:batch', crateMaterial, true, true, crateCount,
+        [chipGeometry, notchedCrateGeometry],
+      );
+      rememberBatch(crateBatchesByMaterial, record);
+    }
+
+    if (solidCount > 0) {
+      const solidGeometries = [chipGeometry, notchedCrateGeometry, slatXGeometry, slatZGeometry];
+      const solidGroups = new Map();
+      for (const entry of solidEntries) {
+        const mesh = entry.mesh;
+        const material = mesh.material;
+        const flags = shadowFlagsOf(mesh.castShadow, mesh.receiveShadow);
+        let byFlags = solidGroups.get(material);
+        if (!byFlags) {
+          byFlags = new Map();
+          solidGroups.set(material, byFlags);
+        }
+        let group = byFlags.get(flags);
+        if (!group) {
+          group = {
+            material,
+            flags,
+            castShadow: mesh.castShadow === true,
+            receiveShadow: mesh.receiveShadow === true,
+            count: 0,
+          };
+          byFlags.set(flags, group);
+        }
+        group.count += 1;
+      }
+      for (const [material, byFlags] of solidGroups) {
+        for (const group of byFlags.values()) {
+          const suffix = byFlags.size > 1
+            ? `:${group.castShadow ? 'cast' : 'nocast'}:${group.receiveShadow ? 'receive' : 'noreceive'}`
+            : '';
+          const record = createBatchRecord(
+            `destructible:batch:${material.name ?? 'material'}${suffix}`,
+            material, group.castShadow, group.receiveShadow, group.count, solidGeometries,
+          );
+          rememberBatch(solidBatchesByMaterial, record);
+        }
+      }
+      const chipRecord = createBatchRecord(
+        'solidChip:batch', chipMaterial, false, false, solidCount, [chipGeometry],
+      );
+      rememberBatch(chipBatchesByMaterial, chipRecord);
+      const outlineRecord = createBatchRecord(
+        'solidOutline:batch', outlineMaterial, false, false, solidCount,
+        [outlineFrameGeometry],
+      );
+      rememberBatch(outlineBatchesByMaterial, outlineRecord);
+    }
+
+    if (crateCount + solidCount > 0) {
+      const crackRecord = createBatchRecord(
+        'solidCrack:batch', crackMaterial, false, false, crateCount + solidCount,
+        [crackGeometry],
+      );
+      rememberBatch(crackBatchesByMaterial, crackRecord);
+    }
+
+    const debrisGeometryByMaterial = new Map();
+    let hasSlatted = false;
+    for (const entry of solidEntries) {
+      const material = entry.mesh.material;
+      if (entry.slatted) hasSlatted = true;
+      const shardGeometries = [];
+      for (const shard of entry.shardSet ?? []) shardGeometries.push(shard.geometry);
+      addDebrisGeometries(debrisGeometryByMaterial, material, shardGeometries);
+    }
+    if (crateCount > 0) {
+      const crateShardGeometries = [];
+      for (const shard of debrisSets.crateShard ?? []) crateShardGeometries.push(shard.geometry);
+      for (const set of crateSets) {
+        for (const shard of set) crateShardGeometries.push(shard.geometry);
+      }
+      addDebrisGeometries(debrisGeometryByMaterial, crateMaterial, crateShardGeometries);
+    }
+    if (solidCount > 0) {
+      const stoneGeometries = [];
+      for (const shard of debrisSets.stoneChunk ?? []) stoneGeometries.push(shard.geometry);
+      addDebrisGeometries(debrisGeometryByMaterial, stoneMaterial, stoneGeometries);
+      addDebrisGeometries(debrisGeometryByMaterial, dustMaterial, [dustGeometry]);
+    }
+    if (hasSlatted) {
+      const bridgeGeometries = [];
+      for (const shard of debrisSets.bridgePlank ?? []) bridgeGeometries.push(shard.geometry);
+      addDebrisGeometries(debrisGeometryByMaterial, bridgeMaterial, bridgeGeometries);
+    }
+    // Always: Barrel Party and bosses add barrels to arenas that have no props of their own.
+    const scrapGeometries = [];
+    for (const shard of debrisSets.propScrap ?? []) scrapGeometries.push(shard.geometry);
+    addDebrisGeometries(debrisGeometryByMaterial, scrapMaterial, scrapGeometries);
+    for (const [material, geometries] of debrisGeometryByMaterial) {
+      const record = createBatchRecord(
+        `debris:batch:${material.name ?? 'material'}`,
+        material, false, false, DEBRIS.cap + COSMETIC_CAPACITY, geometries,
+      );
+      rememberBatch(debrisBatchesByMaterial, record);
     }
   }
 
@@ -579,16 +867,25 @@ export function createDestructionView(ctx) {
     const floorColor = theme?.floorB ?? '#449C50';
     const skyColor = theme?.sky ?? '#8ED4FF';
 
+    sourceGroup = new THREE.Group();
+    sourceGroup.name = 'destruction:sources';
+    sourceGroup.visible = false;
+    sourceGroup.userData = { batchSources: true };
+    root.add(sourceGroup);
+
     const unitBox = ownGeometry(new THREE.BoxGeometry(1, 1, 1));
     unitBox.name = 'destructionUnitBox';
     chipGeometry = unitBox;
     const slatX = ownGeometry(createSlattedBoxGeometry(8, 0.08, 'x'));
     slatX.name = 'destructibleSlatsX';
+    slatXGeometry = slatX;
     const slatZ = ownGeometry(createSlattedBoxGeometry(8, 0.08, 'z'));
     slatZ.name = 'destructibleSlatsZ';
+    slatZGeometry = slatZ;
     notchedCrateGeometry = ownGeometry(createNotchGeometry());
     crackGeometry = ownGeometry(createCrackGeometry());
     const frameGeometry = ownGeometry(createFrameGeometry());
+    outlineFrameGeometry = frameGeometry;
     const chevronGeometry = ownGeometry(createChevronGeometry());
     const toppleOutlineGeometry = ownGeometry(createToppleOutlineGeometry());
     const bandRingGeometry = ownGeometry(createBandRingGeometry());
@@ -747,7 +1044,7 @@ export function createDestructionView(ctx) {
       crack.receiveShadow = false;
       crack.userData = { type: 'crateDetail', layer: 'destruction', part: 'crateCrack', id: crate.id };
       mesh.add(crack);
-      root.add(mesh);
+      sourceGroup.add(mesh);
       crates.set(crate.id, { mesh, crack, def: crate, lastSpawnTick: null });
     }
 
@@ -853,7 +1150,7 @@ export function createDestructionView(ctx) {
       };
       mesh.add(outline);
 
-      root.add(mesh);
+      sourceGroup.add(mesh);
       const shardSets = solidSetsFor(def);
       solids.set(def.id, {
         mesh, def, slatted, heavy, isBridge: def.kind === 'bridge', baseGeometry: geometry,
@@ -879,6 +1176,7 @@ export function createDestructionView(ctx) {
 
     buildDebrisPool();
     buildCosmeticPool();
+    buildBatches();
     res.setPooled?.('destruction', 0);
   }
 
@@ -1397,6 +1695,92 @@ export function createDestructionView(ctx) {
     }
   }
 
+  /** Finds the batch record for a source material and its shadow flags. */
+  function batchRecordFor(map, material, castShadow, receiveShadow, part) {
+    const byFlags = map.get(material);
+    if (!byFlags) {
+      throw new Error(
+        `destruction batch: ${part} material ${material?.name ?? 'unknown'} is not in the map`,
+      );
+    }
+    const record = byFlags[shadowFlagsOf(castShadow, receiveShadow)];
+    if (!record) {
+      throw new Error(
+        `destruction batch: ${part} material ${material?.name ?? 'unknown'} has no matching shadow batch`,
+      );
+    }
+    return record;
+  }
+
+  /** Assigns the next instance of a batch to one visible source. */
+  function claimInstance(record, geometry, matrix) {
+    const geometryId = record.geometryIds.get(geometry);
+    if (geometryId === undefined) {
+      throw new Error(
+        `destruction batch: geometry ${geometry?.name ?? 'unknown'} is not in ${record.batch.name}`,
+      );
+    }
+    const instanceId = record.cursor;
+    if (instanceId >= record.capacity) {
+      throw new Error(`destruction batch: ${record.batch.name} has no free instance`);
+    }
+    record.cursor = instanceId + 1;
+    const batch = record.batch;
+    batch.setGeometryIdAt(instanceId, geometryId);
+    batch.setMatrixAt(instanceId, matrix);
+    batch.setVisibleAt(instanceId, true);
+  }
+
+  /** Copies one visible root source mesh into its batch. */
+  function syncRootSource(mesh, map, part) {
+    if (!mesh.visible) return;
+    mesh.updateMatrix();
+    const record = batchRecordFor(
+      map, mesh.material, mesh.castShadow, mesh.receiveShadow, part,
+    );
+    claimInstance(record, mesh.geometry, mesh.matrix);
+  }
+
+  /** Copies one visible child source into its batch using parent times child. */
+  function syncChildSource(parent, child, map, part) {
+    if (!parent.visible || !child.visible) return;
+    child.updateMatrix();
+    scratchMatrix.multiplyMatrices(parent.matrix, child.matrix);
+    const record = batchRecordFor(
+      map, child.material, child.castShadow, child.receiveShadow, part,
+    );
+    claimInstance(record, child.geometry, scratchMatrix);
+  }
+
+  /** Copies every visible source into the batches and hides unused instances. */
+  function syncBatches() {
+    for (const entry of crates.values()) {
+      syncRootSource(entry.mesh, crateBatchesByMaterial, 'crate');
+      syncChildSource(entry.mesh, entry.crack, crackBatchesByMaterial, 'crateCrack');
+    }
+    for (const entry of solids.values()) {
+      syncRootSource(entry.mesh, solidBatchesByMaterial, 'destructibleSolid');
+      syncChildSource(entry.mesh, entry.crack, crackBatchesByMaterial, 'solidCrack');
+      syncChildSource(entry.mesh, entry.chip, chipBatchesByMaterial, 'solidChip');
+      syncChildSource(entry.mesh, entry.outline, outlineBatchesByMaterial, 'solidOutline');
+    }
+    for (let i = 0; i < debrisPool.length; i++) {
+      syncRootSource(debrisPool[i], debrisBatchesByMaterial, 'debris');
+    }
+    for (let i = 0; i < cosmeticPool.length; i++) {
+      syncRootSource(cosmeticPool[i].mesh, debrisBatchesByMaterial, 'cosmetic');
+    }
+    for (let i = 0; i < batchRecords.length; i++) {
+      const record = batchRecords[i];
+      const batch = record.batch;
+      const used = record.cursor;
+      for (let id = used; id < record.prevUsed; id++) batch.setVisibleAt(id, false);
+      record.prevUsed = used;
+      record.cursor = 0;
+      batch.visible = used > 0;
+    }
+  }
+
   function update(frame = {}) {
     if (disposed || !loaded) return;
     const prev = frame.prev ?? null;
@@ -1418,6 +1802,7 @@ export function createDestructionView(ctx) {
     updateSolids(prev, curr, alpha, timeSec, tick);
     updateDebris(prev, curr, alpha);
     updateCosmetic(dtMs);
+    syncBatches();
   }
 
   function setReducedMotion(on) {

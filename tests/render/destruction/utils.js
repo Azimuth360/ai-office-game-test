@@ -7,12 +7,25 @@ export function collectVisible(root) {
   const out = [];
   const visit = (node, parentVisible) => {
     if (!node) return;
-    const visible = parentVisible && node.visible !== false;
+    const visible = parentVisible
+      && (node.visible !== false || node.userData?.batchSources === true);
     if (!visible) return;
-    if (node.isMesh) out.push(node);
+    if (node.isMesh && node.userData?.type !== 'destructionBatch') out.push(node);
     for (const child of node.children ?? []) visit(child, visible);
   };
   visit(root, true);
+  return out;
+}
+
+/** Finds meshes by userData.type at any depth, visible or hidden. */
+export function sourceMeshes(root, type) {
+  const out = [];
+  const visit = (node) => {
+    if (!node) return;
+    if (node.isMesh && node.userData?.type === type) out.push(node);
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(root);
   return out;
 }
 

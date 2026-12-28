@@ -13,7 +13,7 @@ import {
   box, cloneState, makeArena, makeConfig, makeState, makeViewContext,
 } from '../helpers/fixtures.js';
 import {
-  collectVisible, findMeshes, lookSignature, solidState,
+  collectVisible, findMeshes, lookSignature, solidState, sourceMeshes,
 } from './utils.js';
 
 const THEME = THEMES.graybox;
@@ -395,7 +395,7 @@ test('debris uses one shard set per kind, interpolates, fades by ttl and keeps d
     { id: 5003, kind: 'propScrap', pos: { x: -4, y: 3, z: -5 }, vel: { x: 0, y: 0, z: 0 }, ttl: 15, grounded: false },
   ];
   view.update({ prev: null, curr: state, alpha: 1, events: [], dtMs: 0 });
-  const pool = view.root.children.filter((node) => node.userData?.type === 'debris');
+  const pool = sourceMeshes(view.root, 'debris');
   assert.equal(pool.length, DEBRIS.cap, '48 debris meshes in the pool');
   const visible = pool.filter((mesh) => mesh.visible);
   assert.equal(visible.length, 4);
@@ -418,8 +418,8 @@ test('debris uses one shard set per kind, interpolates, fades by ttl and keeps d
   const fading = cloneState(state);
   fading.debris[2].ttl = 15;
   view.update({ prev: null, curr: fading, alpha: 1, events: [], dtMs: 0 });
-  const plank = view.root.children.find((node) => node.userData?.type === 'debris'
-    && node.userData.id === 5002);
+  const plank = sourceMeshes(view.root, 'debris')
+    .find((node) => node.userData.id === 5002);
   const fullGeometryRadius = maxVertexRadius(plank.geometry);
   assert.ok(Math.abs(plank.scale.x - (DEBRIS.radius / fullGeometryRadius) * 0.5) < 1e-5);
   const ended = cloneState(state);
@@ -433,8 +433,8 @@ test('debris uses one shard set per kind, interpolates, fades by ttl and keeps d
   const after = cloneState(before);
   after.debris[0].pos = { x: 1, y: 2, z: 3 };
   view.update({ prev: before, curr: after, alpha: 0.5, events: [], dtMs: 0 });
-  const moving = view.root.children.find((node) => node.userData?.type === 'debris'
-    && node.userData.id === 5000);
+  const moving = sourceMeshes(view.root, 'debris')
+    .find((node) => node.userData.id === 5000);
   assert.ok(Math.abs(moving.position.x - 0.5) < 1e-6, 'interpolateList midpoint');
 
   // Rotation depends only on id and position, so reload gives the same pose.
@@ -445,12 +445,12 @@ test('debris uses one shard set per kind, interpolates, fades by ttl and keeps d
     vel: { x: 0, y: 0, z: 0 }, ttl: 90, grounded: false,
   }];
   view.update({ prev: null, curr: stable, alpha: 1, events: [], dtMs: 0 });
-  const first = view.root.children.find((node) => node.userData?.type === 'debris' && node.userData.id === 7777);
+  const first = sourceMeshes(view.root, 'debris').find((node) => node.userData.id === 7777);
   const rotationA = first.rotation.toArray();
   const positionA = first.position.toArray();
   view.load(arena, THEME);
   view.update({ prev: null, curr: stable, alpha: 1, events: [], dtMs: 0 });
-  const second = view.root.children.find((node) => node.userData?.type === 'debris' && node.userData.id === 7777);
+  const second = sourceMeshes(view.root, 'debris').find((node) => node.userData.id === 7777);
   assert.deepEqual(second.rotation.toArray(), rotationA, 'rotation stable after rebuild');
   assert.deepEqual(second.position.toArray(), positionA, 'position stable after rebuild');
   view.dispose();
@@ -477,7 +477,7 @@ test('five rounds of load and update: at most 48 debris meshes, no count growth,
       grounded: i % 2 === 0,
     }));
     view.update({ prev: null, curr: state, alpha: 1, events: [], dtMs: 16 });
-    const debrisMeshes = view.root.children.filter((node) => node.userData?.type === 'debris');
+    const debrisMeshes = sourceMeshes(view.root, 'debris');
     assert.ok(debrisMeshes.length <= 48, `round ${round} has at most 48 debris meshes`);
     assert.equal(debrisMeshes.length, 48);
     const counts = context.tracker.counts();
