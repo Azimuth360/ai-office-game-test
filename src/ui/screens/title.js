@@ -1,8 +1,9 @@
-// Title screen: the game title and the Start item.
+// Title screen: the game title, the Start item and the version.
 
 import { TITLE } from '../../contracts/constants.js';
 import { setText } from '../dom.js';
 import { createMenu } from '../menu.js';
+import { VERSION } from '../version.js';
 
 /**
  * Builds the title screen.
@@ -21,7 +22,8 @@ export function createTitleScreen(ctx) {
       onConfirm: () => ctx.go('modeSelect'),
     }],
   });
-  root.append(heading, menu.root);
+  const version = ctx.el('p', 'ui-title__version', `Version ${VERSION}`);
+  root.append(heading, menu.root, version);
 
   return {
     root,

@@ -14,12 +14,9 @@ const SEED = 1;
 const TICKS = 900;
 const BOSS_CASE = 'demo-4';
 
-// Cases still over the 250-call budget: each frozen number is the worst total
-// call count (normal plus shadow pass) of the 900-tick seed-1 match, and a test
-// asserts it does not get worse. Every other case must hold the real limit.
-const KNOWN_OVER_LIMIT = Object.freeze({
-  wickwell: Object.freeze({ calls: 280 }),
-});
+// Cases still over the 250-call budget. Since R6D there are none, so every case must hold the
+// real limit, and a test keeps this table empty.
+const KNOWN_OVER_LIMIT = Object.freeze({});
 
 const measured = new Map();
 
@@ -78,14 +75,9 @@ function checkCase(caseId, result) {
   );
 }
 
-test('the frozen table only holds cases that are actually over the call limit', () => {
-  assert.equal(Object.keys(KNOWN_OVER_LIMIT).length, 1);
-  for (const [caseId, known] of Object.entries(KNOWN_OVER_LIMIT)) {
-    assert.ok(
-      known.calls > FRAME_LIMITS.calls,
-      `${caseId}: frozen value ${known.calls} is not over the ${FRAME_LIMITS.calls} limit`,
-    );
-  }
+test('no case is excused from the 250-call limit', () => {
+  assert.deepEqual(KNOWN_OVER_LIMIT, {});
+  assert.equal(FRAME_LIMITS.calls, 250);
 });
 
 for (const arenaId of listArenas()) {

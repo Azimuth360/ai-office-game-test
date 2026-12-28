@@ -148,6 +148,12 @@ export function styleText() {
   text-shadow: 0 0.12em 0 var(--fr-panel);
 }
 
+.ui-title__version {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--fr-text-muted);
+}
+
 .ui-subheading {
   margin: 0;
   font-size: clamp(1rem, 2.2vw, 1.6rem);

@@ -14,6 +14,21 @@ export function readStorage(win) {
 }
 
 /**
+ * Reads how many people on this computer play online from ?seats=1 to ?seats=4. Each gets a seat in the room.
+ * @param {object|null|undefined} win
+ * @returns {number} 1 to 4, and 1 for a missing or wrong value
+ */
+export function readLocalSeats(win) {
+  try {
+    const value = new URLSearchParams(win?.location?.search ?? '').get('seats');
+    if (value !== null && /^[1-4]$/.test(value)) return Number(value);
+  } catch {
+    // A malformed address simply means one player.
+  }
+  return 1;
+}
+
+/**
  * Reads the reduced-motion media query without letting a browser quirk stop startup.
  * @param {object|null|undefined} win
  * @returns {boolean}

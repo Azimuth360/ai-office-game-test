@@ -11,7 +11,9 @@ import { createMatch } from './modes/index.js';
 import { createLocalTransport, createPressBuffer } from './net/index.js';
 import { createUI } from './ui/index.js';
 import { createAudio } from './audio/index.js';
-import { createBrowserInput, createBrowserRenderer, readStorage } from './app/browser.js';
+import {
+  createBrowserInput, createBrowserRenderer, readLocalSeats, readStorage,
+} from './app/browser.js';
 import { showError } from './app/error-box.js';
 import { createPlay } from './app/play.js';
 
@@ -168,6 +170,7 @@ function start() {
     audio,
     profileStorage: readStorage(window),
     online: {
+      localSeats: readLocalSeats(window),
       createSeed: () => (Math.random() * 0x100000000) >>> 0,
       now: () => performance.now(),
       setTimeout: (...args) => window.setTimeout(...args),

@@ -1,9 +1,10 @@
 # FUSE RIOT
 
-Original spherical-blast 3D arena game. This repository currently contains the frozen
-contracts, offline verification and the couch battle: two to four people play complete
-rounds on the finished arenas, from the title screen through the lobby, setup, HUD, pause
-and results, with menus, bots and all four bomb sizes.
+Original spherical-blast 3D arena game for one to four people, with bots for the free seats.
+Play Battle on one computer, clear three campaigns alone or together, or play Battle online
+with friends in up to four seats. There are six arenas and four bomb sizes.
+
+The title screen shows the version. It is set in `src/ui/version.js` and nowhere else.
 
 ## Run the game
 
@@ -15,7 +16,13 @@ python3 -m http.server 8080
 ```
 
 Then open the address printed by the server (port 8080) in a browser that supports
-import maps. Only the repository itself is served; there are no external requests.
+import maps. Only the repository itself is served. The game never contacts another address
+unless a player opens or joins an online room, and then only the relay address that player
+entered and, when the browsers can reach each other, the other players' computers. Battle and
+the campaigns keep working when the network goes away after the page has loaded.
+
+Play with a keyboard (two people can share one) or gamepads. On a phone or tablet the menus
+work by tapping, but the touch controls for the match itself do not work yet.
 
 ## Flow and controls
 
@@ -29,9 +36,19 @@ import maps. Only the repository itself is served; there are no external request
   reach the match. Starting or resuming the match also drops one sample and clears any
   buffered presses through `pressBuffer.consume`, never by resetting the buffer.
 - In play: left keyboard half `W` `A` `S` `D` moves and `Space` places a bomb; right
-  keyboard half uses the arrow keys and `Enter`; `Escape`, the right stick or the HUD
-  Pause button pauses. Pausing freezes the session while the renderer keeps drawing the
+  keyboard half uses the arrow keys and `Enter`; `Escape`, Start on a gamepad or the
+  HUD Pause button pauses. Pausing freezes the session while the renderer keeps drawing the
   last frame with no events. Resume clears presses held from before the pause.
+
+  | Action | Left keyboard half | Right keyboard half | Gamepad |
+  |---|---|---|---|
+  | Move | `W` `A` `S` `D` | arrow keys | left stick or D-pad |
+  | Bomb | `Space` | `Enter` | `A` |
+  | Grab and throw | `E` | `.` | `X` |
+  | Pump | left `Shift` | `/` | right trigger or bumper |
+  | Detonate | `Q` | `,` | `B` |
+  | Taunt | `T` | `;` | `Y` |
+
 - Bot seats fill empty seats when bot fill is on, and the match supplies the bot factory
   to `createMatch`. Restart/Rematch plays the same match config with a new seed; Quit
   disposes the match and transport and returns to the lobby or title.
@@ -78,6 +95,40 @@ J8D_CREW=1 J8D_CAMPAIGN=fuse-gauntlet J8D_SEEDS=0x51a7c0de \
 ```
 
 Use `J8D_CREW=1,2,3,4`, `J8D_CAMPAIGN=all` or comma-separated campaign ids, and comma-separated `J8D_SEEDS`. When every try of a stage is lost it prints the stage, marks it cleared in the profile, and goes on to the next stage.
+
+## Online play
+
+Online play is Battle for up to four seats on up to four computers. Campaigns are for one
+computer only. The players run their own relay, a small server without dependencies that only
+passes messages between the computers in a room:
+
+```sh
+node tools/relay/server.mjs
+```
+
+It needs Node.js 24 or newer and listens on port 8787. `tools/relay/README.md` explains the
+firewall, playing across the internet, and TLS.
+
+1. Everybody opens the same version of the game. The title screen shows it.
+2. Everybody chooses Title -> Mode Select -> Online and enters the relay address, for example
+   `ws://192.168.1.20:8787`. A game page served over `https://` needs a `wss://` address.
+3. One player chooses "Create room" and reads out the five-character code. The others choose
+   "Join with a code". Then everybody chooses "Go to lobby".
+4. Everybody picks a character and readies up. Only the host changes the setup and starts the
+   match. Bots fill the free seats when bot fill is on.
+
+Every computer takes one seat. For more people on one computer, add `?seats=2` (up to
+`?seats=4`) to the page address on that computer before going online. The player who opens or
+joins the room gets the first seat. Each other player takes theirs with their own confirm button.
+
+- The game connects the browsers directly when it can and otherwise plays through the relay.
+- Online matches do not pause. When a player's connection stays silent for ten seconds, a bot
+  takes over that seat for the rest of the match.
+- Nobody can join after the first match of a room has started, also not between matches. The
+  players in the room can play as many matches as they like; for a new player, open a new room.
+- When the host leaves, the room closes.
+- Every computer runs the same simulation, and the game compares them while it plays. If they ever
+  differ, the match stops with a message instead of going on with two different results.
 
 ## What is saved, and how to start over
 
@@ -141,7 +192,8 @@ directly with the vendored Three.js loader:
 node --import ./tools/three-loader.mjs --test 'tests/**/*.test.js'
 ```
 
-Run the long match soaks by hand with
+The match, preset, campaign and balance soaks below and in `tests/soak/README.md` are not part of
+`verify.sh`. Run the long match soaks by hand with
 `node --import ./tools/three-loader.mjs --test tests/integration/j3-matches.soak.js` and
 `node --import ./tools/three-loader.mjs --test tests/integration/j4-matches.soak.js`.
 The J4 soak runs four all-bot matches on every finished arena with replays and post-match
@@ -163,14 +215,18 @@ The tests never write into the repository. Node resolves the bare specifier `thr
 
 - `src/contracts/`: frozen constants, schemas/validators, events and interfaces
 - `src/boot/`: fixed loop, graybox simulation, graybox Three.js view and keyboard input
-- `src/sim/`, `src/render/`, `src/arenas/`, `src/input/`, `src/net/`, `src/ai/`, `src/modes/`: game lanes
-- `src/ui/`: screens, menus, HUD, lobby, setup and results
+- `src/sim/`, `src/render/`, `src/arenas/`, `src/input/`, `src/ai/`, `src/modes/`: game lanes
+- `src/art/`, `src/audio/`, `src/campaigns/`: art, sound and the three campaign definitions
+- `src/net/`: input transport, lockstep and rooms; `src/net/client/`: relay and direct browser links
+- `src/ui/`: screens, menus, HUD, lobby, setup, online screens and results; `src/ui/version.js`: the version
 - `src/app/`: session loop, couch battle app, browser adapters, overlay and error helpers
+- `src/app/play.js` and `src/app/online.js`: choose between couch and online play, and the online session
 - `src/app/campaign.js`: coming-soon stages, carried slots and the profile store
 - `src/app/sound.js`: guarded audio adapter used by the battle app (no-op without audio)
 - `src/app/replay.js`: run-length input replay recorder and deterministic player
 - `src/main.js`: browser objects, resize, animation frames and the error box
 - `src/app/game.js` and `src/app/walkabout.js`: unchanged walkabout helpers from J1, not used by `src/main.js`
 - `tools/`: offline verification helper scripts
+- `tools/relay/`: the relay server for online play and its guide
 - `tests/`: Node test suites for contracts, lanes, UI and integration
 - `docs/BLUEPRINT.md`: master blueprint (frozen contract and tooling code blocks live here)

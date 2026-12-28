@@ -16,7 +16,7 @@ export const SECURE_WS_ERROR = 'This page is secure, so the address must start w
 export const REASON_MESSAGES = Object.freeze({
   'no room': 'No room has this code',
   full: 'The room is full',
-  started: 'This room is in a match. Try again after it',
+  started: 'This room has already started. Ask for a new room',
   wait: 'Too many tries. Wait a moment',
   version: 'The two computers run different versions of the game. Reload both pages',
   busy: 'The relay is busy',
