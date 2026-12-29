@@ -1,0 +1,2782 @@
+{
+ "characters": {
+  "tuggs": {
+   "size": {
+    "x": 0.84,
+    "y": 1,
+    "z": 0.9547077884308243
+   },
+   "joints": {
+    "fr_char_root": [
+     0,
+     0,
+     0
+    ],
+    "pivot_body": [
+     0,
+     0,
+     0
+    ],
+    "pivot_head": [
+     0,
+     0.64,
+     0
+    ],
+    "pivot_pack": [
+     0,
+     0.55,
+     -0.27052124148199624
+    ],
+    "pivot_arm_L": [
+     0.36773981263958866,
+     0.45,
+     0
+    ],
+    "pivot_arm_R": [
+     -0.36773981263958866,
+     0.45,
+     0
+    ],
+    "pivot_carry_anchor": [
+     0,
+     1.3,
+     0
+    ],
+    "pivot_fx_crown": [
+     0,
+     1.35,
+     0
+    ]
+   },
+   "triangles": 1884,
+   "parts": {
+    "pivot_body": {
+     "min": [
+      -0.3423784673213959,
+      0,
+      -0.33717694878578186
+     ],
+     "max": [
+      0.3423784673213959,
+      0.7466000318527222,
+      0.5034666061401367
+     ]
+    },
+    "pivot_head": {
+     "min": [
+      -0.31109943985939026,
+      0.6200000041723251,
+      -0.30637314915657043
+     ],
+     "max": [
+      0.31109943985939026,
+      1.0000000143051149,
+      0.30637314915657043
+     ]
+    },
+    "pivot_pack": {
+     "min": [
+      -0.09082791209220886,
+      0.4597499996423722,
+      -0.451241168435312
+     ],
+     "max": [
+      0.09082791209220886,
+      0.6402500301599503,
+      -0.27052122354507496
+     ]
+    },
+    "pivot_arm_L": {
+     "min": [
+      0.3154796074899381,
+      0.15539999008178712,
+      -0.052260201424360275
+     ],
+     "max": [
+      0.41999998798691685,
+      0.4499999880790709,
+      0.052260201424360275
+     ]
+    },
+    "pivot_arm_R": {
+     "min": [
+      -0.41999998798691685,
+      0.15539999008178712,
+      -0.052260201424360275
+     ],
+     "max": [
+      -0.3154796074899381,
+      0.4499999880790709,
+      0.052260201424360275
+     ]
+    }
+   },
+   "palettes": [
+    {
+     "body": "#1FA6A0",
+     "trim": "#C89B3C"
+    },
+    {
+     "body": "#3B6FD1",
+     "trim": "#D9D9E0"
+    },
+    {
+     "body": "#2E4050",
+     "trim": "#E36A2E"
+    },
+    {
+     "body": "#FAE9AC",
+     "trim": "#8C1F24"
+    },
+    {
+     "body": "#DC9E26",
+     "trim": "#18243F"
+    }
+   ],
+   "tones": [
+    "body",
+    "trim"
+   ],
+   "headRoundness": 0.503237119595136
+  },
+  "pipla": {
+   "size": {
+    "x": 0.775,
+    "y": 1.22,
+    "z": 0.8581679727390651
+   },
+   "joints": {
+    "fr_char_root": [
+     0,
+     0,
+     0
+    ],
+    "pivot_body": [
+     0,
+     0,
+     0
+    ],
+    "pivot_head": [
+     0,
+     0.8295999805450444,
+     0
+    ],
+    "pivot_pack": [
+     0,
+     0.6343999851226809,
+     -0.31000000953674356
+    ],
+    "pivot_arm_L": [
+     0.25575000786781343,
+     0.7075999834060671,
+     0
+    ],
+    "pivot_arm_R": [
+     -0.25575000786781343,
+     0.7075999834060671,
+     0
+    ],
+    "pivot_carry_anchor": [
+     0,
+     1.3,
+     0
+    ],
+    "pivot_fx_crown": [
+     0,
+     1.42,
+     0
+    ]
+   },
+   "triangles": 1908,
+   "parts": {
+    "pivot_body": {
+     "min": [
+      -0.38749998807907104,
+      0,
+      -0.38749998807907104
+     ],
+     "max": [
+      0.38749998807907104,
+      0.8784000277519226,
+      0.38749998807907104
+     ]
+    },
+    "pivot_head": {
+     "min": [
+      -0.27125000953674316,
+      0.8295999765396119,
+      -0.27125000953674316
+     ],
+     "max": [
+      0.27125000953674316,
+      1.220000032615662,
+      0.27125000953674316
+     ]
+    },
+    "pivot_pack": {
+     "min": [
+      -0.0807500034570694,
+      0.5536500189185145,
+      -0.4706679654121403
+     ],
+     "max": [
+      0.0807500034570694,
+      0.7151499960303309,
+      -0.3100000023841859
+     ]
+    },
+    "pivot_arm_L": {
+     "min": [
+      0.2053750007748607,
+      0.2927999951362612,
+      -0.05037499964237213
+     ],
+     "max": [
+      0.3061249851584438,
+      0.6832000025033953,
+      0.05037499964237213
+     ]
+    },
+    "pivot_arm_R": {
+     "min": [
+      -0.3061249851584438,
+      0.2927999951362612,
+      -0.05037499964237213
+     ],
+     "max": [
+      -0.2053750007748607,
+      0.6832000025033953,
+      0.05037499964237213
+     ]
+    }
+   },
+   "palettes": [
+    {
+     "body": "#8A5BE0",
+     "dark": "#3E2468",
+     "trim": "#FFD85E"
+    },
+    {
+     "body": "#D65BA8",
+     "dark": "#5A2348",
+     "trim": "#BFF7D0"
+    },
+    {
+     "body": "#40334F",
+     "dark": "#272030",
+     "trim": "#F0782E"
+    },
+    {
+     "body": "#E6C47A",
+     "dark": "#6E1C20",
+     "trim": "#A8282B"
+    },
+    {
+     "body": "#F6C63E",
+     "dark": "#1A2742",
+     "trim": "#22375C"
+    }
+   ],
+   "tones": [
+    "body",
+    "dark",
+    "trim"
+   ],
+   "headRoundness": 0.6944949231562003
+  },
+  "mox": {
+   "size": {
+    "x": 0.82,
+    "y": 1.12,
+    "z": 0.7642717997137198
+   },
+   "joints": {
+    "fr_char_root": [
+     0,
+     0,
+     0
+    ],
+    "pivot_body": [
+     0,
+     0,
+     0
+    ],
+    "pivot_head": [
+     0,
+     0.6495999958925249,
+     0
+    ],
+    "pivot_pack": [
+     0,
+     0.6495999958925249,
+     -0.1751456265391544
+    ],
+    "pivot_arm_L": [
+     0.3502912530783088,
+     0.49279999611282366,
+     0
+    ],
+    "pivot_arm_R": [
+     -0.3502912530783088,
+     0.49279999611282366,
+     0
+    ],
+    "pivot_carry_anchor": [
+     0,
+     1.3,
+     0
+    ],
+    "pivot_fx_crown": [
+     0,
+     1.35,
+     0
+    ]
+   },
+   "triangles": 1444,
+   "parts": {
+    "pivot_body": {
+     "min": [
+      -0.35280975699424744,
+      0,
+      -0.406019389629364
+     ],
+     "max": [
+      0.35280975699424744,
+      0.8176000118255615,
+      0.3582524061203003
+     ]
+    },
+    "pivot_head": {
+     "min": [
+      -0.26669904589653015,
+      0.6071000103466513,
+      -0.05970873683691025
+     ],
+     "max": [
+      0.26669904589653015,
+      1.1200000014715197,
+      0.07602912187576294
+     ]
+    },
+    "pivot_pack": {
+     "min": [
+      -0.08300970494747162,
+      0.5641000237874987,
+      -0.34030973958389316
+     ],
+     "max": [
+      0.08300970494747162,
+      0.735100027602196,
+      -0.17514562606811523
+     ]
+    },
+    "pivot_arm_L": {
+     "min": [
+      0.29058250879081793,
+      0.15130001184844988,
+      -0.05970873683691025
+     ],
+     "max": [
+      0.4099999973657996,
+      0.48159998626762646,
+      0.05970873683691025
+     ]
+    },
+    "pivot_arm_R": {
+     "min": [
+      -0.4099999973657996,
+      0.15130001184844988,
+      -0.05970873683691025
+     ],
+     "max": [
+      -0.29058250879081793,
+      0.48159998626762646,
+      0.05970873683691025
+     ]
+    }
+   },
+   "palettes": [
+    {
+     "paint": "#F2762E",
+     "dark": "#39414E",
+     "steel": "#C0C6D0"
+    },
+    {
+     "paint": "#4FB04A",
+     "dark": "#39414E",
+     "steel": "#C0C6D0"
+    },
+    {
+     "paint": "#4A3D33",
+     "dark": "#26201C",
+     "steel": "#EE6E2C"
+    },
+    {
+     "paint": "#EFCDA8",
+     "dark": "#6B1A1E",
+     "steel": "#9C2428"
+    },
+    {
+     "paint": "#B48218",
+     "dark": "#141F35",
+     "steel": "#24375A"
+    }
+   ],
+   "tones": [
+    "paint",
+    "dark",
+    "steel"
+   ],
+   "headRoundness": 0.24161782547762292
+  },
+  "dob": {
+   "size": {
+    "x": 0.96,
+    "y": 1,
+    "z": 0.9590525470972514
+   },
+   "joints": {
+    "fr_char_root": [
+     0,
+     0,
+     0
+    ],
+    "pivot_body": [
+     0,
+     0,
+     0
+    ],
+    "pivot_head": [
+     0,
+     0.52,
+     0
+    ],
+    "pivot_pack": [
+     0,
+     0.36,
+     -0.09504700790576813
+    ],
+    "pivot_arm_L": [
+     0.2851410237173043,
+     0.4,
+     0
+    ],
+    "pivot_arm_R": [
+     -0.2851410237173043,
+     0.4,
+     0
+    ],
+    "pivot_carry_anchor": [
+     0,
+     1.3,
+     0
+    ],
+    "pivot_fx_crown": [
+     0,
+     1.35,
+     0
+    ]
+   },
+   "triangles": 1388,
+   "parts": {
+    "pivot_body": {
+     "min": [
+      -0.1758369654417038,
+      0,
+      -0.1758369654417038
+     ],
+     "max": [
+      0.19959871470928192,
+      0.5199999809265137,
+      0.1758369654417038
+     ]
+    },
+    "pivot_head": {
+     "min": [
+      -0.47999998927116394,
+      0.4758444730937481,
+      -0.4795389175415039
+     ],
+     "max": [
+      0.47999998927116394,
+      0.999999989271164,
+      0.47951361536979675
+     ]
+    },
+    "pivot_pack": {
+     "min": [
+      -0.07994839549064636,
+      0.2792499965429306,
+      -0.2541200179927814
+     ],
+     "max": [
+      0.07994839549064636,
+      0.4407500034570694,
+      -0.09504701197147368
+     ]
+    },
+    "pivot_arm_L": {
+     "min": [
+      0.2328651686231099,
+      0.09720000028610232,
+      -0.05227585509419441
+     ],
+     "max": [
+      0.33741685645975694,
+      0.4000000059604646,
+      0.05227585509419441
+     ]
+    },
+    "pivot_arm_R": {
+     "min": [
+      -0.33741685645975694,
+      0.09720000028610232,
+      -0.05227585509419441
+     ],
+     "max": [
+      -0.2328651686231099,
+      0.4000000059604646,
+      0.05227585509419441
+     ]
+    }
+   },
+   "palettes": [
+    {
+     "main": "#E8C23A",
+     "cream": "#F7EED6",
+     "trim": "#D93848"
+    },
+    {
+     "main": "#5AA9E6",
+     "cream": "#F7EED6",
+     "trim": "#D93848"
+    },
+    {
+     "main": "#131A1F",
+     "cream": "#7C8791",
+     "trim": "#E5672B"
+    },
+    {
+     "main": "#FFF7E6",
+     "cream": "#EAD7B8",
+     "trim": "#8E1F24"
+    },
+    {
+     "main": "#8A6216",
+     "cream": "#F7D77A",
+     "trim": "#1B2A4A"
+    }
+   ],
+   "tones": [
+    "main",
+    "cream",
+    "trim"
+   ],
+   "headRoundness": 0.37762398738303254
+  },
+  "fenn": {
+   "size": {
+    "x": 0.7,
+    "y": 1.26,
+    "z": 0.7000000000000001
+   },
+   "joints": {
+    "fr_char_root": [
+     0,
+     0,
+     0
+    ],
+    "pivot_body": [
+     0,
+     0,
+     0
+    ],
+    "pivot_head": [
+     0,
+     1.0962000082969665,
+     0
+    ],
+    "pivot_pack": [
+     0,
+     0.6930000052452088,
+     -0.13300000226497652
+    ],
+    "pivot_arm_L": [
+     0.28000000476837167,
+     0.9828000074386597,
+     0
+    ],
+    "pivot_arm_R": [
+     -0.28000000476837167,
+     0.9828000074386597,
+     0
+    ],
+    "pivot_carry_anchor": [
+     0,
+     1.3,
+     0
+    ],
+    "pivot_fx_crown": [
+     0,
+     1.46,
+     0
+    ]
+   },
+   "triangles": 1852,
+   "parts": {
+    "pivot_body": {
+     "min": [
+      -0.3499999940395355,
+      0,
+      -0.3499999940395355
+     ],
+     "max": [
+      0.3499999940395355,
+      1.0961999893188477,
+      0.3499999940395355
+     ]
+    },
+    "pivot_head": {
+     "min": [
+      -0.3499999940395355,
+      1.0961999893188479,
+      -0.3499999940395355
+     ],
+     "max": [
+      0.3499999940395355,
+      1.2599999945402145,
+      0.3499999940395355
+     ]
+    },
+    "pivot_pack": {
+     "min": [
+      -0.0807500034570694,
+      0.612249971985817,
+      -0.29366797304153447
+     ],
+     "max": [
+      0.0807500034570694,
+      0.7737500087022782,
+      -0.13300000131130216
+     ]
+    },
+    "pivot_arm_L": {
+     "min": [
+      0.24150000497698793,
+      0.6292999988555908,
+      -0.03849999979138374
+     ],
+     "max": [
+      0.318500012010336,
+      0.9828000068664551,
+      0.03849999979138374
+     ]
+    },
+    "pivot_arm_R": {
+     "min": [
+      -0.318500012010336,
+      0.6292999988555908,
+      -0.03849999979138374
+     ],
+     "max": [
+      -0.24150000497698793,
+      0.9828000068664551,
+      0.03849999979138374
+     ]
+    }
+   },
+   "palettes": [
+    {
+     "body": "#E0568A",
+     "thread": "#F4EFE6"
+    },
+    {
+     "body": "#7ACB5A",
+     "thread": "#F4EFE6"
+    },
+    {
+     "body": "#34453D",
+     "thread": "#ED7C32"
+    },
+    {
+     "body": "#C4A46C",
+     "thread": "#8E1F24"
+    },
+    {
+     "body": "#FFE070",
+     "thread": "#18243F"
+    }
+   ],
+   "tones": [
+    "body",
+    "thread"
+   ],
+   "headRoundness": 0.3264215262344705
+  },
+  "gildy": {
+   "size": {
+    "x": 1,
+    "y": 0.9,
+    "z": 0.4101190119981766
+   },
+   "joints": {
+    "fr_char_root": [
+     0,
+     0,
+     0
+    ],
+    "pivot_body": [
+     0,
+     0,
+     0
+    ],
+    "pivot_head": [
+     0,
+     0.7380000196415192,
+     0
+    ],
+    "pivot_pack": [
+     0,
+     0.48600001310765784,
+     -0.06
+    ],
+    "pivot_arm_L": [
+     0.44,
+     0.540000014507771,
+     0.12
+    ],
+    "pivot_arm_R": [
+     -0.44,
+     0.540000014507771,
+     0.12
+    ],
+    "pivot_carry_anchor": [
+     0,
+     1.3,
+     0
+    ],
+    "pivot_fx_crown": [
+     0,
+     1.35,
+     0
+    ]
+   },
+   "triangles": 1328,
+   "parts": {
+    "pivot_body": {
+     "min": [
+      -0.49901336431503296,
+      0,
+      -0.10000000149011612
+     ],
+     "max": [
+      0.49901336431503296,
+      0.8220000267028809,
+      0.12999999523162842
+     ]
+    },
+    "pivot_head": {
+     "min": [
+      -0.13500000536441803,
+      0.7199999682623154,
+      -0.0949999988079071
+     ],
+     "max": [
+      0.13500000536441803,
+      0.8999999754148728,
+      0.10300000011920929
+     ]
+    },
+    "pivot_pack": {
+     "min": [
+      -0.08550000190734863,
+      0.400499996299148,
+      -0.2301190173625946
+     ],
+     "max": [
+      0.08550000190734863,
+      0.5715000001138453,
+      -0.05999999865889544
+     ]
+    },
+    "pivot_arm_L": {
+     "min": [
+      0.3799999938905239,
+      0.2549999882817273,
+      0.0600000013411045
+     ],
+     "max": [
+      0.4999999986588955,
+      0.5310000176891689,
+      0.1799999912083149
+     ]
+    },
+    "pivot_arm_R": {
+     "min": [
+      -0.4999999986588955,
+      0.2549999882817273,
+      0.0600000013411045
+     ],
+     "max": [
+      -0.3799999938905239,
+      0.5310000176891689,
+      0.1799999912083149
+     ]
+    }
+   },
+   "palettes": [
+    {
+     "metal": "#B08D3C",
+     "dark": "#6B3F2A"
+    },
+    {
+     "metal": "#A9B4C2",
+     "dark": "#39414E"
+    },
+    {
+     "metal": "#5A5663",
+     "dark": "#E66B2A"
+    },
+    {
+     "metal": "#D4B0A0",
+     "dark": "#7E1F24"
+    },
+    {
+     "metal": "#FFF3B0",
+     "dark": "#16243D"
+    }
+   ],
+   "tones": [
+    "metal",
+    "dark"
+   ],
+   "headRoundness": 0.5531756786959809
+  }
+ },
+ "bosses": {
+  "overwick": {
+   "stageHeights": [
+    3.6,
+    2.9,
+    2.2
+   ],
+   "stageTops": [
+    3.04,
+    2.42,
+    1.8200000000000003
+   ],
+   "nodes": [
+    {
+     "name": "boss:overwick",
+     "type": "Group",
+     "parent": null,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossModel",
+      "bossId": "overwick"
+     }
+    },
+    {
+     "name": "boss:overwick:pivot",
+     "type": "Group",
+     "parent": "boss:overwick",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPivot",
+      "bossId": "overwick"
+     }
+    },
+    {
+     "name": "boss:overwick:stage:1",
+     "type": "Group",
+     "parent": "boss:overwick:pivot",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossStage",
+      "bossId": "overwick",
+      "stage": 1
+     }
+    },
+    {
+     "name": "boss:overwick:body:1",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": true,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 1,
+      "part": "body"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 708,
+     "box": {
+      "min": [
+       -0.968999981880188,
+       0,
+       -0.968999981880188
+      ],
+      "max": [
+       0.968999981880188,
+       3.0399999618530273,
+       0.968999981880188
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:eyeOpen:1",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 1,
+      "part": "eyeOpen"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 160,
+     "box": {
+      "min": [
+       -0.29170000553131104,
+       2.0167999267578125,
+       0.5317000150680542
+      ],
+      "max": [
+       0.29170000553131104,
+       2.1175999641418457,
+       0.6086999773979187
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:eyeClosed:1",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 1,
+      "part": "eyeClosed"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 24,
+     "box": {
+      "min": [
+       -0.29170000553131104,
+       2.052500009536743,
+       0.557200014591217
+      ],
+      "max": [
+       0.29170000553131104,
+       2.081899881362915,
+       0.607200026512146
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:cap:1",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:1",
+     "position": [
+      0,
+      3.04,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 1,
+      "part": "normalCap"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 192,
+     "box": {
+      "min": [
+       -0.6576300263404846,
+       0,
+       -0.6576300263404846
+      ],
+      "max": [
+       0.6576300263404846,
+       0.5600000023841858,
+       0.6576300263404846
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:exposed:1",
+     "type": "Group",
+     "parent": "boss:overwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossExposed",
+      "bossId": "overwick",
+      "stage": 1
+     }
+    },
+    {
+     "name": "boss:overwick:hoverCap:1",
+     "type": "Mesh",
+     "parent": "boss:overwick:exposed:1",
+     "position": [
+      1.08,
+      2.9,
+      0.38
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 1,
+      "part": "hoverCap",
+      "hoverBase": [
+       1.08,
+       2.9,
+       0.38
+      ],
+      "hoverAmp": 0.055,
+      "hoverSpeed": 0.11,
+      "hoverPhase": 0
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 192,
+     "box": {
+      "min": [
+       -0.6576300263404846,
+       0,
+       -0.6576300263404846
+      ],
+      "max": [
+       0.6576300263404846,
+       0.5600000023841858,
+       0.6576300263404846
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:flame:1",
+     "type": "Mesh",
+     "parent": "boss:overwick:exposed:1",
+     "position": [
+      0,
+      3.025,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 1,
+      "part": "flame"
+     },
+     "material": "boss:overwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.23382686078548431,
+       0,
+       -0.27000001072883606
+      ],
+      "max": [
+       0.23382686078548431,
+       1.4500000476837158,
+       0.27000001072883606
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:stage:2",
+     "type": "Group",
+     "parent": "boss:overwick:pivot",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossStage",
+      "bossId": "overwick",
+      "stage": 2
+     }
+    },
+    {
+     "name": "boss:overwick:body:2",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": true,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 2,
+      "part": "body"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 744,
+     "box": {
+      "min": [
+       -1.2444000244140625,
+       0,
+       -1.2444000244140625
+      ],
+      "max": [
+       1.2444000244140625,
+       2.4200000762939453,
+       1.2444000244140625
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:eyeOpen:2",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 2,
+      "part": "eyeOpen"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 160,
+     "box": {
+      "min": [
+       -0.33640000224113464,
+       1.5822399854660034,
+       0.5781999826431274
+      ],
+      "max": [
+       0.33640000224113464,
+       1.7089600563049316,
+       0.675000011920929
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:eyeClosed:2",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 2,
+      "part": "eyeClosed"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 24,
+     "box": {
+      "min": [
+       -0.33640000224113464,
+       1.627120018005371,
+       0.6136000156402588
+      ],
+      "max": [
+       0.33640000224113464,
+       1.664080023765564,
+       0.6636000275611877
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:cap:2",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:2",
+     "position": [
+      0,
+      2.42,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 2,
+      "part": "normalCap"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 192,
+     "box": {
+      "min": [
+       -0.7220399975776672,
+       0,
+       -0.7220399975776672
+      ],
+      "max": [
+       0.7220399975776672,
+       0.47999998927116394,
+       0.7220399975776672
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:exposed:2",
+     "type": "Group",
+     "parent": "boss:overwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossExposed",
+      "bossId": "overwick",
+      "stage": 2
+     }
+    },
+    {
+     "name": "boss:overwick:hoverCap:2",
+     "type": "Mesh",
+     "parent": "boss:overwick:exposed:2",
+     "position": [
+      1.08,
+      2.3,
+      0.38
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 2,
+      "part": "hoverCap",
+      "hoverBase": [
+       1.08,
+       2.3,
+       0.38
+      ],
+      "hoverAmp": 0.055,
+      "hoverSpeed": 0.11,
+      "hoverPhase": 0.8
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 192,
+     "box": {
+      "min": [
+       -0.7220399975776672,
+       0,
+       -0.7220399975776672
+      ],
+      "max": [
+       0.7220399975776672,
+       0.47999998927116394,
+       0.7220399975776672
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:flame:2",
+     "type": "Mesh",
+     "parent": "boss:overwick:exposed:2",
+     "position": [
+      0,
+      2.405,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 2,
+      "part": "flame"
+     },
+     "material": "boss:overwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.23382686078548431,
+       0,
+       -0.27000001072883606
+      ],
+      "max": [
+       0.23382686078548431,
+       1.4500000476837158,
+       0.27000001072883606
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:stage:3",
+     "type": "Group",
+     "parent": "boss:overwick:pivot",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossStage",
+      "bossId": "overwick",
+      "stage": 3
+     }
+    },
+    {
+     "name": "boss:overwick:body:3",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": true,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 3,
+      "part": "body"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 780,
+     "box": {
+      "min": [
+       -1.509600043296814,
+       0,
+       -1.509600043296814
+      ],
+      "max": [
+       1.509600043296814,
+       1.8200000524520874,
+       1.509600043296814
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:eyeOpen:3",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 3,
+      "part": "eyeOpen"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 160,
+     "box": {
+      "min": [
+       -0.39469999074935913,
+       1.1612800359725952,
+       0.6622999906539917
+      ],
+      "max": [
+       0.39469999074935913,
+       1.313920021057129,
+       0.7789000272750854
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:eyeClosed:3",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 3,
+      "part": "eyeClosed"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 24,
+     "box": {
+      "min": [
+       -0.39469999074935913,
+       1.2153400182724,
+       0.7075999975204468
+      ],
+      "max": [
+       0.39469999074935913,
+       1.2598600387573242,
+       0.7576000094413757
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:cap:3",
+     "type": "Mesh",
+     "parent": "boss:overwick:stage:3",
+     "position": [
+      0,
+      1.8200000000000003,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 3,
+      "part": "normalCap"
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 192,
+     "box": {
+      "min": [
+       -0.8293899893760681,
+       0,
+       -0.8293899893760681
+      ],
+      "max": [
+       0.8293899893760681,
+       0.3799999952316284,
+       0.8293899893760681
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:exposed:3",
+     "type": "Group",
+     "parent": "boss:overwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossExposed",
+      "bossId": "overwick",
+      "stage": 3
+     }
+    },
+    {
+     "name": "boss:overwick:hoverCap:3",
+     "type": "Mesh",
+     "parent": "boss:overwick:exposed:3",
+     "position": [
+      1.08,
+      1.7250000000000003,
+      0.38
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 3,
+      "part": "hoverCap",
+      "hoverBase": [
+       1.08,
+       1.7250000000000003,
+       0.38
+      ],
+      "hoverAmp": 0.055,
+      "hoverSpeed": 0.11,
+      "hoverPhase": 1.6
+     },
+     "material": "boss:overwick:wax",
+     "triangles": 192,
+     "box": {
+      "min": [
+       -0.8293899893760681,
+       0,
+       -0.8293899893760681
+      ],
+      "max": [
+       0.8293899893760681,
+       0.3799999952316284,
+       0.8293899893760681
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:flame:3",
+     "type": "Mesh",
+     "parent": "boss:overwick:exposed:3",
+     "position": [
+      0,
+      1.8050000000000004,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "stage": 3,
+      "part": "flame"
+     },
+     "material": "boss:overwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.23382686078548431,
+       0,
+       -0.27000001072883606
+      ],
+      "max": [
+       0.23382686078548431,
+       1.4500000476837158,
+       0.27000001072883606
+      ]
+     }
+    },
+    {
+     "name": "boss:overwick:floor",
+     "type": "Group",
+     "parent": "boss:overwick",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossFloor",
+      "bossId": "overwick"
+     }
+    },
+    {
+     "name": "boss:overwick:targetRing",
+     "type": "Mesh",
+     "parent": "boss:overwick:floor",
+     "position": [
+      0,
+      0.04,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "overwick",
+      "part": "targetRing",
+      "exposedOnly": true
+     },
+     "material": "boss:overwick:targetRing",
+     "triangles": 160,
+     "box": {
+      "min": [
+       -1.5,
+       -9.184850732644269e-17,
+       -1.5
+      ],
+      "max": [
+       1.5,
+       0.029999999329447746,
+       1.5
+      ]
+     }
+    }
+   ]
+  },
+  "grandwick": {
+   "stageHeights": [
+    4.2,
+    3.4,
+    2.35
+   ],
+   "stageTops": [
+    3.6500000000000004,
+    2.9,
+    1.9300000000000002
+   ],
+   "nodes": [
+    {
+     "name": "boss:grandwick",
+     "type": "Group",
+     "parent": null,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossModel",
+      "bossId": "grandwick"
+     }
+    },
+    {
+     "name": "boss:grandwick:pivot",
+     "type": "Group",
+     "parent": "boss:grandwick",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPivot",
+      "bossId": "grandwick"
+     }
+    },
+    {
+     "name": "boss:grandwick:stage:1",
+     "type": "Group",
+     "parent": "boss:grandwick:pivot",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossStage",
+      "bossId": "grandwick",
+      "stage": 1
+     }
+    },
+    {
+     "name": "boss:grandwick:body:1",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": true,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 1,
+      "part": "body"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 852,
+     "box": {
+      "min": [
+       -1.0587782859802246,
+       0,
+       -1.0109889507293701
+      ],
+      "max": [
+       1.0587782859802246,
+       3.6500000953674316,
+       1.0109889507293701
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:eyeOpen:1",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 1,
+      "part": "eyeOpen"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 160,
+     "box": {
+      "min": [
+       -0.289000004529953,
+       2.428960084915161,
+       0.5455999970436096
+      ],
+      "max": [
+       0.289000004529953,
+       2.5350399017333984,
+       0.6204000115394592
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:eyeClosed:1",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 1,
+      "part": "eyeClosed"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 24,
+     "box": {
+      "min": [
+       -0.2924000024795532,
+       2.4677200317382812,
+       0.5699999928474426
+      ],
+      "max": [
+       0.2924000024795532,
+       2.4962799549102783,
+       0.6200000047683716
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:crown:1",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:1",
+     "position": [
+      0,
+      3.6500000000000004,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 1,
+      "part": "normalCap"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 256,
+     "box": {
+      "min": [
+       -0.6343397498130798,
+       -0.18804000318050385,
+       -0.6308640837669373
+      ],
+      "max": [
+       0.6220999956130981,
+       0.550000011920929,
+       0.6308640837669373
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:exposed:1",
+     "type": "Group",
+     "parent": "boss:grandwick:stage:1",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossExposed",
+      "bossId": "grandwick",
+      "stage": 1
+     }
+    },
+    {
+     "name": "boss:grandwick:hoverCap:1",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:1",
+     "position": [
+      1.18,
+      3.5620000000000003,
+      0.4
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 1,
+      "part": "hoverCap",
+      "hoverBase": [
+       1.18,
+       3.5620000000000003,
+       0.4
+      ],
+      "hoverAmp": 0.06,
+      "hoverSpeed": 0.1,
+      "hoverPhase": 0
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 256,
+     "box": {
+      "min": [
+       -0.6343397498130798,
+       -0.18804000318050385,
+       -0.6308640837669373
+      ],
+      "max": [
+       0.6220999956130981,
+       0.550000011920929,
+       0.6308640837669373
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:flameA:1",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:1",
+     "position": [
+      -0.17,
+      3.6350000000000002,
+      0.02
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 1,
+      "part": "flameA"
+     },
+     "material": "boss:grandwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.21650634706020355,
+       0,
+       -0.25
+      ],
+      "max": [
+       0.21650634706020355,
+       1.5,
+       0.25
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:flameB:1",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:1",
+     "position": [
+      0.17,
+      3.6350000000000002,
+      -0.02
+     ],
+     "scale": [
+      0.82,
+      0.88,
+      0.82
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 1,
+      "part": "flameB"
+     },
+     "material": "boss:grandwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.21650634706020355,
+       0,
+       -0.25
+      ],
+      "max": [
+       0.21650634706020355,
+       1.5,
+       0.25
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:stage:2",
+     "type": "Group",
+     "parent": "boss:grandwick:pivot",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossStage",
+      "bossId": "grandwick",
+      "stage": 2
+     }
+    },
+    {
+     "name": "boss:grandwick:body:2",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": true,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 2,
+      "part": "body"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 852,
+     "box": {
+      "min": [
+       -1.0466325283050537,
+       0,
+       -0.9988431930541992
+      ],
+      "max": [
+       1.0466325283050537,
+       2.9000000953674316,
+       0.9988431930541992
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:eyeOpen:2",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 2,
+      "part": "eyeOpen"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 160,
+     "box": {
+      "min": [
+       -0.2946999967098236,
+       1.9111599922180176,
+       0.5214999914169312
+      ],
+      "max": [
+       0.2946999967098236,
+       2.0328400135040283,
+       0.6072999835014343
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:eyeClosed:2",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 2,
+      "part": "eyeClosed"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 24,
+     "box": {
+      "min": [
+       -0.2985999882221222,
+       1.9556200504302979,
+       0.5514000058174133
+      ],
+      "max": [
+       0.2985999882221222,
+       1.988379955291748,
+       0.6014000177383423
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:crown:2",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:2",
+     "position": [
+      0,
+      2.9,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 2,
+      "part": "normalCap"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 176,
+     "box": {
+      "min": [
+       -0.6025300025939941,
+       3.278255444882916e-9,
+       -0.6025300025939941
+      ],
+      "max": [
+       0.6025300025939941,
+       0.5,
+       0.6025300025939941
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:exposed:2",
+     "type": "Group",
+     "parent": "boss:grandwick:stage:2",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossExposed",
+      "bossId": "grandwick",
+      "stage": 2
+     }
+    },
+    {
+     "name": "boss:grandwick:hoverCap:2",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:2",
+     "position": [
+      1.18,
+      2.82,
+      0.4
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 2,
+      "part": "hoverCap",
+      "hoverBase": [
+       1.18,
+       2.82,
+       0.4
+      ],
+      "hoverAmp": 0.06,
+      "hoverSpeed": 0.1,
+      "hoverPhase": 0.7
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 176,
+     "box": {
+      "min": [
+       -0.6025300025939941,
+       3.278255444882916e-9,
+       -0.6025300025939941
+      ],
+      "max": [
+       0.6025300025939941,
+       0.5,
+       0.6025300025939941
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:flameA:2",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:2",
+     "position": [
+      -0.17,
+      2.885,
+      0.02
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 2,
+      "part": "flameA"
+     },
+     "material": "boss:grandwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.21650634706020355,
+       0,
+       -0.25
+      ],
+      "max": [
+       0.21650634706020355,
+       1.5,
+       0.25
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:flameB:2",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:2",
+     "position": [
+      0.17,
+      2.885,
+      -0.02
+     ],
+     "scale": [
+      0.82,
+      0.88,
+      0.82
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 2,
+      "part": "flameB"
+     },
+     "material": "boss:grandwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.21650634706020355,
+       0,
+       -0.25
+      ],
+      "max": [
+       0.21650634706020355,
+       1.5,
+       0.25
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:stage:3",
+     "type": "Group",
+     "parent": "boss:grandwick:pivot",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossStage",
+      "bossId": "grandwick",
+      "stage": 3
+     }
+    },
+    {
+     "name": "boss:grandwick:body:3",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": true,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 3,
+      "part": "body"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 468,
+     "box": {
+      "min": [
+       -0.8159999847412109,
+       0,
+       -0.8159999847412109
+      ],
+      "max": [
+       0.8159999847412109,
+       1.9299999475479126,
+       0.8159999847412109
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:eyeOpen:3",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 3,
+      "part": "eyeOpen"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 160,
+     "box": {
+      "min": [
+       -0.3343999981880188,
+       1.2437599897384644,
+       0.590399980545044
+      ],
+      "max": [
+       0.3343999981880188,
+       1.3810399770736694,
+       0.6872000098228455
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:eyeClosed:3",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 3,
+      "part": "eyeClosed"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 24,
+     "box": {
+      "min": [
+       -0.33880001306533813,
+       1.2939200401306152,
+       0.6258000135421753
+      ],
+      "max": [
+       0.33880001306533813,
+       1.330880045890808,
+       0.6758000254631042
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:crown:3",
+     "type": "Mesh",
+     "parent": "boss:grandwick:stage:3",
+     "position": [
+      0,
+      1.9300000000000002,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 3,
+      "part": "normalCap"
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 176,
+     "box": {
+      "min": [
+       -0.6808099746704102,
+       -2.9087066089061864e-9,
+       -0.6808099746704102
+      ],
+      "max": [
+       0.6808099746704102,
+       0.42000001668930054,
+       0.6808099746704102
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:exposed:3",
+     "type": "Group",
+     "parent": "boss:grandwick:stage:3",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossExposed",
+      "bossId": "grandwick",
+      "stage": 3
+     }
+    },
+    {
+     "name": "boss:grandwick:hoverCap:3",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:3",
+     "position": [
+      1.18,
+      1.8628000000000002,
+      0.4
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 3,
+      "part": "hoverCap",
+      "hoverBase": [
+       1.18,
+       1.8628000000000002,
+       0.4
+      ],
+      "hoverAmp": 0.06,
+      "hoverSpeed": 0.1,
+      "hoverPhase": 1.4
+     },
+     "material": "boss:grandwick:wax",
+     "triangles": 176,
+     "box": {
+      "min": [
+       -0.6808099746704102,
+       -2.9087066089061864e-9,
+       -0.6808099746704102
+      ],
+      "max": [
+       0.6808099746704102,
+       0.42000001668930054,
+       0.6808099746704102
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:flameA:3",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:3",
+     "position": [
+      -0.17,
+      1.9150000000000003,
+      0.02
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 3,
+      "part": "flameA"
+     },
+     "material": "boss:grandwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.21650634706020355,
+       0,
+       -0.25
+      ],
+      "max": [
+       0.21650634706020355,
+       1.5,
+       0.25
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:flameB:3",
+     "type": "Mesh",
+     "parent": "boss:grandwick:exposed:3",
+     "position": [
+      0.17,
+      1.9150000000000003,
+      -0.02
+     ],
+     "scale": [
+      0.82,
+      0.88,
+      0.82
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "stage": 3,
+      "part": "flameB"
+     },
+     "material": "boss:grandwick:flame",
+     "triangles": 120,
+     "box": {
+      "min": [
+       -0.21650634706020355,
+       0,
+       -0.25
+      ],
+      "max": [
+       0.21650634706020355,
+       1.5,
+       0.25
+      ]
+     }
+    },
+    {
+     "name": "boss:grandwick:floor",
+     "type": "Group",
+     "parent": "boss:grandwick",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossFloor",
+      "bossId": "grandwick"
+     }
+    },
+    {
+     "name": "boss:grandwick:targetRing",
+     "type": "Mesh",
+     "parent": "boss:grandwick:floor",
+     "position": [
+      0,
+      0.04,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "castShadow": false,
+     "userData": {
+      "type": "bossPart",
+      "bossId": "grandwick",
+      "part": "targetRing",
+      "exposedOnly": true
+     },
+     "material": "boss:grandwick:targetRing",
+     "triangles": 112,
+     "box": {
+      "min": [
+       -1.5,
+       -9.184850732644269e-17,
+       -1.5
+      ],
+      "max": [
+       1.5,
+       9.184850732644269e-17,
+       1.5
+      ]
+     }
+    }
+   ]
+  }
+ }
+}
